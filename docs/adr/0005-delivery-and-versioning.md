@@ -38,6 +38,11 @@ GitHub Actions workflow on push to `main`:
 `package.json` is the single source of truth for the version; the app imports
 it at build time.
 
+The app stays below `1.0.0` until we decide otherwise: with
+`bump-minor-pre-major`, breaking changes bump the minor version while the
+version is `0.x`. `1.0.0` is released deliberately by setting `release-as`
+in `release-please-config.json` (and removing it afterwards).
+
 A manual run (`workflow_dispatch`) builds and deploys the current `main`
 without a release.
 
