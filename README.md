@@ -25,3 +25,50 @@ bun run check     # lint + format check + tests (the CI gate)
 Only unit tests for logic (storage, export format, transcription and AI
 helpers, …). UI components are not tested with component tests; end-to-end
 tests may be added later if needed.
+
+## Deployment
+
+Every push to `main` runs the CI workflow (`.github/workflows/ci.yml`):
+
+1. **Checks** – lint, format check, tests and build (also on pull requests).
+2. **Release PR** – [release-please](https://github.com/googleapis/release-please)
+   opens or updates a release pull request when `feat`, `fix` or breaking
+   changes landed on `main`. It bumps the version in `package.json` and
+   updates `CHANGELOG.md`. Other types (`docs`, `chore`, `ci`, `refactor`,
+   `perf`, …) don't release. With squash merges, the **pull request title** is
+   the commit message, so it must follow Conventional Commits.
+3. **Release + deployment** – merging the release PR creates the tag and the
+   GitHub release. The Docker image (nginx serving the static build) is then
+   pushed to `ghcr.io/j-toscani/nachtschrift` as `:<version>`, `:latest` and
+   `:sha-<sha>`, and the Portainer webhook is called.
+
+The app shows the version from `package.json`. The workflow can also be started
+manually (_Actions → CI → Run workflow_): it builds and deploys the current
+`main` without a release – useful to test the pipeline.
+
+Release PRs are created with the workflow token, so GitHub does not run the
+checks on them; the checks already ran for each commit on `main`.
+
+### Enable deployments
+
+1. In GitHub, allow the workflow to open release PRs: _Settings → Actions →
+   General → Workflow permissions → Allow GitHub Actions to create and approve
+   pull requests_.
+2. In Portainer, create a stack from [`compose.yaml`](compose.yaml).
+   If the GHCR package is private, add `ghcr.io` as a registry in Portainer
+   with a GitHub token that has `read:packages`.
+3. In the stack editor, enable **Create a stack webhook** and copy the URL.
+   Stack webhooks are a Portainer Business Edition feature. The webhook
+   redeploys the stack with the latest image of the same tag (`:latest`).
+4. In GitHub, add the URL as repository secret `PORTAINER_WEBHOOK_URL`
+   (_Settings → Secrets and variables → Actions_).
+
+Without the secret, the workflow still builds and pushes the image and logs
+that the deployment was skipped.
+
+### Run the image locally
+
+```sh
+docker build -t nachtschrift .
+docker run --rm -p 8080:80 nachtschrift   # http://localhost:8080
+```
