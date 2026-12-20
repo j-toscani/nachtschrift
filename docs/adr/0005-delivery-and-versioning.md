@@ -1,4 +1,4 @@
-# ADR 0005 – Delivery: nginx image on GHCR, Portainer webhook, semantic versioning
+# ADR 0005 – Delivery: nginx image on GHCR, Portainer webhook, release-please
 
 - Status: Accepted
 - Date: 2026-12-20
@@ -13,33 +13,47 @@ from them.
 
 GitHub Actions workflow on push to `main`:
 
-1. `bun install --frozen-lockfile`, `bun lint`, `bun fmt --check`, `bun test`
-   (runs on every push).
-2. Determine the next version from Conventional Commits (**semantic-release**),
-   create the git tag and GitHub release. Only `feat`, `fix` and breaking
-   changes produce a release (`perf` and all other types are configured not
-   to release).
-3. **Steps 4–7 run only if step 2 published a new release.** Otherwise the
-   workflow ends after the checks: no build, no image, no deployment.
-4. `bun run build`.
-5. Build a Docker image: `nginx` (alpine) serving the static build plus the
+1. `bun install --frozen-lockfile`, `bun run check` (lint with type check,
+   format check, tests), `bun run build` (runs on every push and on pull
+   requests).
+2. **release-please** opens or updates a release PR when `feat`, `fix` or
+   breaking changes are on `main`. The release PR bumps the version in
+   `package.json` and updates `CHANGELOG.md`. Only `feat`, `fix` and breaking
+   changes release; all other types (including `perf`) are configured as
+   hidden changelog sections and therefore don't.
+3. **Steps 4–6 run only when the release PR is merged** (release-please then
+   creates the tag and GitHub release). Otherwise the workflow ends after the
+   checks: no image, no deployment.
+4. Build a Docker image: `nginx` (alpine) serving the static build plus the
    Whisper model files (downloaded from Hugging Face at a pinned revision
-   during the image build, see ADR 0002), with an
-   nginx config for SPA fallback, correct caching (no-cache for
-   `index.html` and the service worker, long cache for hashed assets) and
-   security headers (CSP).
-6. Push to **GHCR** as `ghcr.io/j-toscani/nachtschrift:<version>` and `:latest`.
-7. Trigger the **Portainer webhook** (URL stored as a repository secret) so the
-   stack pulls `:latest`.
+   during the image build, see ADR 0002), with an nginx config for SPA
+   fallback, correct caching (no-cache for `index.html` and the service
+   worker, long cache for hashed assets) and security headers (CSP).
+5. Push to **GHCR** as `ghcr.io/j-toscani/nachtschrift:<version>`, `:latest`
+   and `:sha-<sha>`.
+6. Trigger the **Portainer webhook** (URL stored as repository secret
+   `PORTAINER_WEBHOOK_URL`; skipped with a notice when unset) so the stack
+   pulls `:latest`.
 
-The version is also injected into the build so the app can display it.
+`package.json` is the single source of truth for the version; the app imports
+it at build time.
+
+A manual run (`workflow_dispatch`) builds and deploys the current `main`
+without a release.
 
 ## Consequences
 
-- No manual release step; every merge to `main` with a `feat`/`fix` commit
-  produces a new version and deployment.
-- Commits that do not bump the version (e.g. `docs`, `chore`, `refactor`) are
-  checked but neither built nor deployed. Their changes ship with the next
-  `feat`/`fix` release.
-- Release-please was considered; it needs a separate release PR, which is more
-  ceremony than one deployment needs.
+- Deployments happen when the release PR is merged – a deliberate release step
+  that lets several features ship together.
+- The version in `package.json` always matches the latest release; no bot
+  pushes directly to `main`, everything goes through pull requests.
+- Commits that do not release (e.g. `docs`, `chore`, `refactor`) are checked
+  but neither built nor deployed. Their changes ship with the next release.
+- Release PRs are opened with the workflow token, which does not trigger
+  workflows; checks are not re-run on the release PR itself.
+- The repository setting "Allow GitHub Actions to create and approve pull
+  requests" must be enabled.
+- Portainer stack webhooks require Portainer Business Edition.
+- semantic-release was used first; it was replaced because keeping the version
+  in `package.json` would have required the bot to push release commits
+  directly to `main`.

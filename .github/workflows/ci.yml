@@ -33,26 +33,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      issues: write
+      pull-requests: write
     outputs:
-      published: ${{ steps.semantic.outputs.new_release_published }}
-      version: ${{ steps.semantic.outputs.new_release_version }}
+      published: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - id: semantic
-        uses: cycjimmy/semantic-release-action@v8
-        with:
-          semantic_version: 26
-          extra_plugins: |
-            conventional-changelog-conventionalcommits@10
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Opens/updates the release PR on feat/fix commits; creates the tag and
+      # GitHub release when that PR is merged.
+      - id: release
+        uses: googleapis/release-please-action@v5
 
   publish:
     name: Build image and deploy
     needs: [check, release]
-    # Runs after a new release, or when started manually (no release then).
+    # Runs when the release PR was merged, or when started manually.
     if: >-
       !cancelled() && needs.check.result == 'success' &&
       (needs.release.outputs.published == 'true' || github.event_name == 'workflow_dispatch')
@@ -62,18 +57,6 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
-
-      - name: Determine version
-        id: version
-        env:
-          RELEASED: ${{ needs.release.outputs.published }}
-          RELEASE_VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          if [ "$RELEASED" = "true" ]; then
-            echo "value=$RELEASE_VERSION" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=0.0.0-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-          fi
 
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -97,15 +80,13 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            APP_VERSION=${{ steps.version.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Trigger Portainer webhook
         env:
           PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
-          VERSION: ${{ steps.version.outputs.value }}
+          VERSION: ${{ needs.release.outputs.version || github.sha }}
         run: |
           if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
             echo "::notice title=Deployment skipped::PORTAINER_WEBHOOK_URL is not set. Add it as a repository secret to enable deployments."
