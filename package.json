@@ -1,0 +1,21 @@
+{
+  "name": "nachtschrift",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "scripts": {
+    "dev": "bun ./src/index.html",
+    "build": "bun build ./src/index.html --outdir=dist --minify",
+    "check": "bun lint && bun fmt --check && bun test --pass-with-no-tests"
+  },
+  "dependencies": {
+    "lit": "^3.3.3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0"
+  }
+}
