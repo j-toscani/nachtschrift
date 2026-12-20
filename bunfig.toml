@@ -4,3 +4,7 @@
 # Run type-aware rules and report TypeScript errors (bun check).
 typeAware = true
 typeCheck = true
+
+[serve.static]
+# Inline PUBLIC_* env vars in the dev server, like `bun build --env=PUBLIC_*`.
+env = "PUBLIC_*"
