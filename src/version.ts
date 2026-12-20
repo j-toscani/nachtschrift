@@ -1,2 +1,4 @@
-// Inlined at build time by `bun build --env=PUBLIC_*` (set in the Dockerfile).
-export const appVersion: string = process.env.PUBLIC_APP_VERSION ?? "dev";
+// Single source of truth: package.json, bumped by release-please.
+import { version } from "../package.json";
+
+export const appVersion: string = version;

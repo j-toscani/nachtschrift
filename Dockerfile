@@ -6,8 +6,6 @@ COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 
 COPY . .
-ARG APP_VERSION=dev
-ENV PUBLIC_APP_VERSION=$APP_VERSION
 RUN bun run build
 
 # Runtime stage: serve the static files with nginx.
