@@ -2,7 +2,14 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import { DB_VERSION, type JournalDb, openJournalDb } from "./db.ts";
-import { createEntryFromRecording, getAudio, listEntries } from "./journal.ts";
+import {
+  createEntryFromRecording,
+  deleteEntry,
+  getAudio,
+  getEntry,
+  listEntries,
+  updateEntry,
+} from "./journal.ts";
 
 let db: JournalDb;
 
@@ -95,5 +102,60 @@ describe("openJournalDb", () => {
     db = await openJournalDb();
     expect(db.version).toBe(DB_VERSION);
     expect((await listEntries(db)).map((entry) => entry.id)).toEqual(["keep"]);
+  });
+});
+
+describe("updateEntry", () => {
+  test("saves title and transcript and bumps updatedAt", async () => {
+    const created = await createEntryFromRecording(db, recording(), {
+      id: "e1",
+      now: new Date("2026-12-22T06:00:00.000Z"),
+    });
+    const later = new Date("2026-12-22T08:00:00.000Z");
+
+    const updated = await updateEntry(
+      db,
+      "e1",
+      { title: "Flug über die Stadt", transcript: "Ich konnte fliegen." },
+      later,
+    );
+
+    expect(updated).toEqual({
+      ...created,
+      title: "Flug über die Stadt",
+      transcript: "Ich konnte fliegen.",
+      updatedAt: later.toISOString(),
+    });
+    expect(await getEntry(db, "e1")).toEqual(updated);
+  });
+
+  test("leaves fields that are not part of the edit unchanged", async () => {
+    await createEntryFromRecording(db, recording(), { id: "e1" });
+    await updateEntry(db, "e1", { transcript: "first" });
+
+    const updated = await updateEntry(db, "e1", { title: "Titel" });
+
+    expect(updated.transcript).toBe("first");
+    expect(updated.title).toBe("Titel");
+  });
+
+  test("fails for an unknown entry", async () => {
+    await expect(updateEntry(db, "missing", { title: "x" })).rejects.toThrow(
+      "not found",
+    );
+  });
+});
+
+describe("deleteEntry", () => {
+  test("removes the entry and its audio", async () => {
+    await createEntryFromRecording(db, recording(), { id: "gone" });
+    await createEntryFromRecording(db, recording(), { id: "stays" });
+
+    await deleteEntry(db, "gone");
+
+    expect(await getEntry(db, "gone")).toBeUndefined();
+    expect(await getAudio(db, "gone")).toBeUndefined();
+    expect((await listEntries(db)).map((entry) => entry.id)).toEqual(["stays"]);
+    expect(await getAudio(db, "stays")).toBeDefined();
   });
 });

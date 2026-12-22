@@ -59,3 +59,47 @@ export async function getAudio(
 ): Promise<Blob | undefined> {
   return (await db.get("audio", entryId))?.blob;
 }
+
+export function getEntry(
+  db: JournalDb,
+  id: string,
+): Promise<DreamEntry | undefined> {
+  return db.get("entries", id);
+}
+
+/** The fields a user can edit by hand. */
+export type EntryEdit = Partial<Pick<DreamEntry, "title" | "transcript">>;
+
+/**
+ * Applies a user edit and bumps `updatedAt`. Read and write happen in one
+ * transaction, so a concurrent change (e.g. a finished transcription) is not
+ * overwritten with stale data.
+ */
+export async function updateEntry(
+  db: JournalDb,
+  id: string,
+  edit: EntryEdit,
+  now = new Date(),
+): Promise<DreamEntry> {
+  const tx = db.transaction("entries", "readwrite");
+  const current = await tx.store.get(id);
+  if (!current) throw new Error(`Entry ${id} not found`);
+
+  const updated: DreamEntry = {
+    ...current,
+    ...edit,
+    updatedAt: now.toISOString(),
+  };
+  await Promise.all([tx.store.put(updated), tx.done]);
+  return updated;
+}
+
+/** Deletes an entry and its audio in one transaction. */
+export async function deleteEntry(db: JournalDb, id: string): Promise<void> {
+  const tx = db.transaction(["entries", "audio"], "readwrite");
+  await Promise.all([
+    tx.objectStore("entries").delete(id),
+    tx.objectStore("audio").delete(id),
+    tx.done,
+  ]);
+}
