@@ -27,6 +27,26 @@ export interface AudioRecord {
   blob: Blob;
 }
 
+/** Settings of the OpenAI provider. */
+export interface OpenAiSettings {
+  apiKey: string;
+  model: string;
+}
+
+/** When the user agreed to send dreams to the AI provider. */
+export interface AiConsent {
+  acceptedAt: string;
+}
+
+/**
+ * Device settings, one record per key. Kept apart from the journal: they
+ * (API keys!) are never exported.
+ */
+export interface SettingsValues {
+  openai: OpenAiSettings;
+  aiConsent: AiConsent;
+}
+
 export interface JournalSchema extends DBSchema {
   entries: {
     key: string;
@@ -38,6 +58,10 @@ export interface JournalSchema extends DBSchema {
   audio: {
     key: string;
     value: AudioRecord;
+  };
+  settings: {
+    key: keyof SettingsValues;
+    value: SettingsValues[keyof SettingsValues];
   };
 }
 
@@ -56,6 +80,10 @@ const migrations: ((db: JournalDb) => void)[] = [
     const entries = db.createObjectStore("entries", { keyPath: "id" });
     entries.createIndex("by-createdAt", "createdAt");
     db.createObjectStore("audio", { keyPath: "entryId" });
+  },
+  // Version 2: device settings (AI provider key and consent).
+  (db) => {
+    db.createObjectStore("settings");
   },
 ];
 
