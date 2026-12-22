@@ -11,7 +11,8 @@ Update an older installation with `bun upgrade`.
 ```sh
 bun install       # install dependencies
 bun run dev       # start the dev server on http://localhost:3000
-bun run build     # build the static site into dist/
+bun run build     # build the static site and service worker into dist/
+bun run preview   # serve dist/ on http://localhost:4173 (like nginx)
 bun test          # run the unit tests
 bun lint          # lint (type-aware, configured in bunfig.toml)
 bun fmt           # format all files
@@ -19,6 +20,20 @@ bun run check     # lint + format check + tests (the CI gate)
 ```
 
 `dist/` is a plain static site and can be served by any static file server.
+
+### PWA
+
+The app is an installable PWA that works offline after the first visit:
+
+- `src/manifest.webmanifest` is the web app manifest; icons with stable URLs
+  live in `public/` and are copied into `dist/` as they are.
+- `scripts/build.ts` bundles the app, then builds the service worker
+  (`src/sw/sw.ts` → `dist/sw.js`) with the list of all built files. Its cache
+  version is a hash over these files, so every change ships a new `sw.js`.
+- A new version is installed in the background and activates the next time
+  the app is started after all its windows were closed.
+- The dev server (`bun run dev`) registers no service worker. To test offline
+  behavior, use `bun run build && bun run preview` (or the Docker image).
 
 ### Tests
 
