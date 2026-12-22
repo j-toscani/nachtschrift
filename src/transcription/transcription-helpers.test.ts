@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { mixToMono } from "./audio.ts";
-import { modelFileUrl, staleModelUrls, WHISPER_MODEL } from "./model.ts";
+import {
+  modelFileUrl,
+  modelUrls,
+  staleModelUrls,
+  WHISPER_MODEL,
+} from "./model.ts";
 import { windowCount } from "./windows.ts";
 
 describe("mixToMono", () => {
@@ -59,5 +64,9 @@ describe("model files", () => {
     const unrelated = `${origin}/ort/1.0/ort.wasm`;
 
     expect(staleModelUrls([current, old, unrelated], origin)).toEqual([old]);
+    expect(modelUrls([current, old, unrelated], origin)).toEqual([
+      current,
+      old,
+    ]);
   });
 });
