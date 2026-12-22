@@ -6,6 +6,11 @@ describe("parseRoute", () => {
     expect(parseRoute("/")).toEqual({ name: "list" });
   });
 
+  test("maps /settings to the settings", () => {
+    expect(parseRoute("/settings")).toEqual({ name: "settings" });
+    expect(parseRoute("/settings/")).toEqual({ name: "settings" });
+  });
+
   test("maps /dreams/:id to an entry, with or without trailing slash", () => {
     expect(parseRoute("/dreams/abc-123")).toEqual({
       name: "entry",
@@ -25,7 +30,7 @@ describe("parseRoute", () => {
   test("returns not-found for unknown or malformed paths", () => {
     expect(parseRoute("/dreams")).toEqual({ name: "not-found" });
     expect(parseRoute("/dreams/a/b")).toEqual({ name: "not-found" });
-    expect(parseRoute("/settings")).toEqual({ name: "not-found" });
+    expect(parseRoute("/about")).toEqual({ name: "not-found" });
     expect(parseRoute("/dreams/%E0%A4%A")).toEqual({ name: "not-found" });
   });
 });

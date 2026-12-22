@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { entryHeadline } from "./entry-text.ts";
+import { entryHeadline, formatLabels, parseLabels } from "./entry-text.ts";
 
 describe("entryHeadline", () => {
   test("prefers the title", () => {
@@ -24,5 +24,21 @@ describe("entryHeadline", () => {
 
   test("is empty without title and transcript", () => {
     expect(entryHeadline({ title: "  ", transcript: "" })).toBe("");
+  });
+});
+
+describe("labels text", () => {
+  test("parses comma-separated labels, trimmed and without duplicates", () => {
+    expect(parseLabels(" Fliegen, Stadt ,, Fliegen ,Großmutter ")).toEqual([
+      "Fliegen",
+      "Stadt",
+      "Großmutter",
+    ]);
+    expect(parseLabels("  ")).toEqual([]);
+  });
+
+  test("round-trips through formatLabels", () => {
+    const labels = ["Fliegen", "Stadt"];
+    expect(parseLabels(formatLabels(labels))).toEqual(labels);
   });
 });

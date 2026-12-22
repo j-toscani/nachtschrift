@@ -1,5 +1,11 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
-import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
+import { AI_ERROR_MESSAGES, AiError } from "../ai/provider.ts";
+import {
+  entryHeadline,
+  formatEntryDate,
+  formatLabels,
+  parseLabels,
+} from "../journal/entry-text.ts";
 import { formatDuration } from "../recording/recording.ts";
 import type { DreamEntry } from "../storage/db.ts";
 import type { EntryEdit } from "../storage/journal.ts";
@@ -18,6 +24,12 @@ export class DreamDetail extends LitElement {
     progress: { attribute: false },
     canTranscribe: { attribute: false },
     retranscribe: { attribute: false },
+    aiConfigured: { attribute: false },
+    aiConsent: { attribute: false },
+    acceptAiConsent: { attribute: false },
+    runAi: { attribute: false },
+    aiBusy: { state: true },
+    aiError: { state: true },
     saveStatus: { state: true },
     error: { state: true },
   };
@@ -31,6 +43,18 @@ export class DreamDetail extends LitElement {
   /** Whether the transcription model is ready. */
   declare canTranscribe: boolean;
   declare retranscribe: () => Promise<void>;
+  /** Whether an AI provider (API key) is set up. */
+  declare aiConfigured: boolean;
+  /** Whether the user agreed to send dreams to the AI provider. */
+  declare aiConsent: boolean;
+  declare acceptAiConsent: () => Promise<void>;
+  /** Runs an AI task and stores its result with the entry. */
+  declare runAi: (task: AiTask) => Promise<void>;
+  declare aiBusy: AiTask | undefined;
+  declare aiError: string;
+
+  /** The AI task waiting for the consent dialog. */
+  #pendingAiTask: AiTask | undefined;
   declare saveStatus: string;
   declare error: string;
 
@@ -44,6 +68,12 @@ export class DreamDetail extends LitElement {
     this.progress = undefined;
     this.canTranscribe = false;
     this.retranscribe = () => Promise.resolve();
+    this.aiConfigured = false;
+    this.aiConsent = false;
+    this.acceptAiConsent = () => Promise.resolve();
+    this.runAi = () => Promise.resolve();
+    this.aiBusy = undefined;
+    this.aiError = "";
     this.saveStatus = "";
     this.error = "";
   }
@@ -112,12 +142,32 @@ export class DreamDetail extends LitElement {
           </small>
           ${this.#renderTranscribeButton()}
         </p>
+        <p>
+          <label for="labels">Labels</label><br />
+          <input
+            id="labels"
+            name="labels"
+            size="60"
+            aria-describedby="labels-hint"
+            .value=${formatLabels(entry.labels)}
+          /><br />
+          <small id="labels-hint">Durch Kommas getrennt.</small>
+        </p>
+        <p>
+          <label for="summary">Zusammenfassung</label><br />
+          <textarea
+            id="summary"
+            name="summary"
+            rows="4"
+            cols="60"
+            .value=${entry.summary}
+          ></textarea>
+        </p>
         <button type="submit">Speichern</button>
         <span role="status">${this.saveStatus}</span>
       </form>
-
-      ${this.#renderLabels()} ${this.#renderSummary()}
       ${this.error ? html`<p role="alert">${this.error}</p>` : nothing}
+      ${this.#renderAi()}
 
       <p>
         <button type="button" @click=${this.#openDeleteDialog}>
@@ -150,7 +200,113 @@ export class DreamDetail extends LitElement {
           <button value="retranscribe">Neu transkribieren</button>
         </form>
       </dialog>
+      <dialog
+        id="ai-consent-dialog"
+        aria-labelledby="ai-consent-heading"
+        @close=${this.#onConsentDialogClose}
+      >
+        <form method="dialog">
+          <h3 id="ai-consent-heading">Daten an OpenAI senden?</h3>
+          <p>
+            Für Labels und Zusammenfassungen werden Titel und Transkript des
+            jeweiligen Traums an OpenAI (USA) gesendet. Die Aufnahme selbst
+            bleibt auf dem Gerät. OpenAI verwendet Daten aus der API nach
+            eigenen Angaben nicht zum Training.
+          </p>
+          <p>Du kannst die Zustimmung in den Einstellungen widerrufen.</p>
+          <button value="cancel" autofocus>Abbrechen</button>
+          <button value="accept">Zustimmen und senden</button>
+        </form>
+      </dialog>
     `;
+  }
+
+  #renderAi() {
+    const busy = this.aiBusy !== undefined;
+    let content;
+    if (!this.aiConfigured) {
+      content = html`<p>
+        OpenAI kann Labels und eine Zusammenfassung vorschlagen. Dafür brauchst
+        du einen eigenen API-Schlüssel:
+        <a href="/settings">Einstellungen</a>.
+      </p>`;
+    } else if (this.entry.transcript.trim() === "") {
+      content = html`<p>
+        Sobald es ein Transkript gibt, kann OpenAI Labels und eine
+        Zusammenfassung vorschlagen.
+      </p>`;
+    } else {
+      content = html`
+        <p>
+          Die Vorschläge landen in den Feldern oben. Du kannst sie dort ändern
+          oder löschen.
+        </p>
+        <button
+          type="button"
+          aria-disabled=${String(busy)}
+          @click=${() => this.#onAiClick("label")}
+        >
+          Labels vorschlagen
+        </button>
+        <button
+          type="button"
+          aria-disabled=${String(busy)}
+          @click=${() => this.#onAiClick("summarize")}
+        >
+          Zusammenfassen
+        </button>
+        <p role="status">${aiBusyText(this.aiBusy)}</p>
+        ${this.aiError ? html`<p role="alert">${this.aiError}</p>` : nothing}
+      `;
+    }
+    return html`
+      <section aria-labelledby="ai-heading">
+        <h3 id="ai-heading">KI-Vorschläge</h3>
+        ${content}
+      </section>
+    `;
+  }
+
+  #onAiClick(task: AiTask) {
+    if (this.aiBusy) return;
+    if (this.aiConsent) {
+      void this.#runAi(task);
+      return;
+    }
+    this.#pendingAiTask = task;
+    this.#dialog("ai-consent-dialog")?.showModal();
+  }
+
+  async #onConsentDialogClose(event: Event) {
+    const dialog = event.currentTarget as HTMLDialogElement;
+    const task = this.#pendingAiTask;
+    this.#pendingAiTask = undefined;
+    if (dialog.returnValue !== "accept" || !task) return;
+    dialog.returnValue = "";
+    try {
+      await this.acceptAiConsent();
+    } catch (error) {
+      console.error("Could not store the consent", error);
+      this.aiError = "Die Zustimmung konnte nicht gespeichert werden.";
+      return;
+    }
+    await this.#runAi(task);
+  }
+
+  async #runAi(task: AiTask) {
+    this.aiError = "";
+    this.aiBusy = task;
+    try {
+      await this.runAi(task);
+    } catch (error) {
+      console.error(`AI task ${task} failed`, error);
+      this.aiError =
+        error instanceof AiError
+          ? AI_ERROR_MESSAGES[error.kind]
+          : AI_ERROR_MESSAGES.failed;
+    } finally {
+      this.aiBusy = undefined;
+    }
   }
 
   #transcriptStatus(): string {
@@ -172,24 +328,6 @@ export class DreamDetail extends LitElement {
       </button>`;
   }
 
-  #renderLabels() {
-    if (this.entry.labels.length === 0) return nothing;
-    return html`
-      <h3>Labels</h3>
-      <ul>
-        ${this.entry.labels.map((label) => html`<li>${label}</li>`)}
-      </ul>
-    `;
-  }
-
-  #renderSummary() {
-    if (!this.entry.summary) return nothing;
-    return html`
-      <h3>Zusammenfassung</h3>
-      <p>${this.entry.summary}</p>
-    `;
-  }
-
   async #onSubmit(event: SubmitEvent) {
     event.preventDefault();
     const form = event.currentTarget as HTMLFormElement;
@@ -202,6 +340,8 @@ export class DreamDetail extends LitElement {
       await this.saveEntry({
         title: field("title"),
         transcript: field("transcript"),
+        labels: parseLabels(field("labels")),
+        summary: field("summary").trim(),
       });
     } catch (error) {
       console.error("Could not save entry", error);
@@ -263,6 +403,14 @@ export class DreamDetail extends LitElement {
     if (this.#audioUrl) URL.revokeObjectURL(this.#audioUrl);
     this.#audioUrl = undefined;
   }
+}
+
+export type AiTask = "label" | "summarize";
+
+function aiBusyText(task: AiTask | undefined): string {
+  if (task === "label") return "OpenAI schlägt Labels vor …";
+  if (task === "summarize") return "OpenAI fasst zusammen …";
+  return "";
 }
 
 customElements.define("dream-detail", DreamDetail);

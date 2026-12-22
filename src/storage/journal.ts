@@ -67,8 +67,10 @@ export function getEntry(
   return db.get("entries", id);
 }
 
-/** The fields a user can edit by hand. */
-export type EntryEdit = Partial<Pick<DreamEntry, "title" | "transcript">>;
+/** The fields a user can edit (by hand or by accepting an AI result). */
+export type EntryEdit = Partial<
+  Pick<DreamEntry, "title" | "transcript" | "labels" | "summary">
+>;
 
 /**
  * Applies a user edit and bumps `updatedAt`. Read and write happen in one
