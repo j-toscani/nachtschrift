@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.2](https://github.com/j-toscani/nachtschrift/compare/v0.0.1...v0.0.2) (2026-12-22)
+
+
+### Features
+
+* **import:** import an export from the dream list ([#8](https://github.com/j-toscani/nachtschrift/issues/8)) ([ea9aa65](https://github.com/j-toscani/nachtschrift/commit/ea9aa6558b73c68f9af757c9f61e90f836fd2c0c))
+* **import:** restore entries from an export ([#8](https://github.com/j-toscani/nachtschrift/issues/8)) ([64558ee](https://github.com/j-toscani/nachtschrift/commit/64558eeea222b62347126790ba90c23046135dd2))
+
 ## 0.0.1 (2026-12-22)
 
 
