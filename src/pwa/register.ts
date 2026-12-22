@@ -1,3 +1,5 @@
+import { requestPersistentStorage } from "./persistent-storage.ts";
+
 // Set by scripts/build.ts. Undefined in the dev server, where no service
 // worker is built, so the app always loads fresh code there.
 declare const __SERVICE_WORKER__: boolean | undefined;
@@ -13,5 +15,12 @@ export async function setUpPwa(): Promise<void> {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") void registration.update();
     });
+  }
+
+  const persistent = await requestPersistentStorage(navigator.storage);
+  if (!persistent) {
+    console.warn(
+      "Persistent storage not granted; the browser may evict data when space is low.",
+    );
   }
 }
