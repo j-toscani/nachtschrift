@@ -42,9 +42,8 @@ Every push to `main` runs the CI workflow (`.github/workflows/ci.yml`):
    pushed to `ghcr.io/j-toscani/nachtschrift` as `:<version>`, `:latest` and
    `:sha-<sha>`, and the Portainer webhook is called.
 
-The app shows the version from `package.json`. The workflow can also be started
-manually (_Actions → CI → Run workflow_): it builds and deploys the current
-`main` without a release – useful to test the pipeline.
+The app shows the version from `package.json`. Images are only built for
+releases, so every image in GHCR carries a version tag.
 
 Release PRs are created with the workflow token, so GitHub does not run the
 checks on them; the checks already ran for each commit on `main`.

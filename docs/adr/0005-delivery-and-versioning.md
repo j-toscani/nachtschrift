@@ -43,8 +43,7 @@ The app stays below `1.0.0` until we decide otherwise: with
 version is `0.x`. `1.0.0` is released deliberately by setting `release-as`
 in `release-please-config.json` (and removing it afterwards).
 
-A manual run (`workflow_dispatch`) builds and deploys the current `main`
-without a release.
+There are no manual runs: images are built and deployed only for releases.
 
 ## Consequences
 
