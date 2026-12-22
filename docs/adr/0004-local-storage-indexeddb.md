@@ -22,5 +22,11 @@ which rules out `localStorage`.
 - No server, no account, no sync.
 - The export is the only backup; losing the phone without an export loses the
   journal.
-- Whether to use a thin wrapper library (e.g. `idb`) or the raw API is decided
-  during implementation.
+- The thin wrapper [`idb`](https://www.npmjs.com/package/idb) (~1 kB) is used
+  instead of the raw API: typed schema, promises instead of request events.
+  Tests run against `fake-indexeddb`.
+- Two object stores: `entries` (metadata, transcript, AI results) and `audio`
+  (blobs, keyed by entry id), so listing entries never loads audio. A new
+  recording writes both in one transaction.
+- Schema migrations are an ordered list in `src/storage/db.ts`; the database
+  version is the number of migrations. Released migrations are never changed.
