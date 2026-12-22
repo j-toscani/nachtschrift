@@ -8,6 +8,9 @@ import {
   getAudio,
   getEntry,
   listEntries,
+  resetInterruptedTranscriptions,
+  saveTranscript,
+  setTranscriptionStatus,
   updateEntry,
 } from "./journal.ts";
 
@@ -157,5 +160,56 @@ describe("deleteEntry", () => {
     expect(await getAudio(db, "gone")).toBeUndefined();
     expect((await listEntries(db)).map((entry) => entry.id)).toEqual(["stays"]);
     expect(await getAudio(db, "stays")).toBeDefined();
+  });
+});
+
+describe("transcription state", () => {
+  test("a status change keeps updatedAt", async () => {
+    const created = await createEntryFromRecording(db, recording(), {
+      id: "e1",
+    });
+
+    const running = await setTranscriptionStatus(db, "e1", "running");
+
+    expect(running).toEqual({ ...created, transcriptionStatus: "running" });
+    expect(await getEntry(db, "e1")).toEqual(running);
+  });
+
+  test("a saved transcript replaces the old one and marks the entry done", async () => {
+    await createEntryFromRecording(db, recording(), { id: "e1" });
+    await updateEntry(db, "e1", { transcript: "old" });
+    const now = new Date("2026-12-23T07:00:00.000Z");
+
+    const done = await saveTranscript(db, "e1", "Ich flog.", now);
+
+    expect(done?.transcript).toBe("Ich flog.");
+    expect(done?.transcriptionStatus).toBe("done");
+    expect(done?.updatedAt).toBe(now.toISOString());
+  });
+
+  test("results for a deleted entry are dropped", async () => {
+    await createEntryFromRecording(db, recording(), { id: "gone" });
+    await deleteEntry(db, "gone");
+
+    expect(await saveTranscript(db, "gone", "text")).toBeUndefined();
+    expect(await setTranscriptionStatus(db, "gone", "failed")).toBeUndefined();
+    expect(await listEntries(db)).toEqual([]);
+  });
+
+  test("interrupted transcriptions become pending again", async () => {
+    await createEntryFromRecording(db, recording(), { id: "running" });
+    await createEntryFromRecording(db, recording(), { id: "failed" });
+    await createEntryFromRecording(db, recording(), { id: "done" });
+    await setTranscriptionStatus(db, "running", "running");
+    await setTranscriptionStatus(db, "failed", "failed");
+    await saveTranscript(db, "done", "text");
+
+    expect(await resetInterruptedTranscriptions(db)).toBe(1);
+
+    const status = async (id: string) =>
+      (await getEntry(db, id))?.transcriptionStatus;
+    expect(await status("running")).toBe("pending");
+    expect(await status("failed")).toBe("failed");
+    expect(await status("done")).toBe("done");
   });
 });

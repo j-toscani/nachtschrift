@@ -1,4 +1,4 @@
-import type { DreamEntry, JournalDb } from "./db.ts";
+import type { DreamEntry, JournalDb, TranscriptionStatus } from "./db.ts";
 
 export interface NewRecording {
   blob: Blob;
@@ -102,4 +102,69 @@ export async function deleteEntry(db: JournalDb, id: string): Promise<void> {
     tx.objectStore("audio").delete(id),
     tx.done,
   ]);
+}
+
+/**
+ * Changes an entry inside one transaction. Returns the stored entry, or
+ * `undefined` if it no longer exists (e.g. deleted while being transcribed).
+ */
+async function patchEntry(
+  db: JournalDb,
+  id: string,
+  patch: (entry: DreamEntry) => DreamEntry,
+): Promise<DreamEntry | undefined> {
+  const tx = db.transaction("entries", "readwrite");
+  const current = await tx.store.get(id);
+  if (!current) {
+    await tx.done;
+    return undefined;
+  }
+  const updated = patch(current);
+  await Promise.all([tx.store.put(updated), tx.done]);
+  return updated;
+}
+
+/** Marks the transcription state; not a user edit, so `updatedAt` stays. */
+export function setTranscriptionStatus(
+  db: JournalDb,
+  id: string,
+  status: TranscriptionStatus,
+): Promise<DreamEntry | undefined> {
+  return patchEntry(db, id, (entry) => ({
+    ...entry,
+    transcriptionStatus: status,
+  }));
+}
+
+/** Stores a finished transcript; it replaces the previous one. */
+export function saveTranscript(
+  db: JournalDb,
+  id: string,
+  transcript: string,
+  now = new Date(),
+): Promise<DreamEntry | undefined> {
+  return patchEntry(db, id, (entry) => ({
+    ...entry,
+    transcript,
+    transcriptionStatus: "done",
+    updatedAt: now.toISOString(),
+  }));
+}
+
+/**
+ * Transcriptions that were running when the app was closed never finished:
+ * mark them pending again so they are picked up on the next run.
+ */
+export async function resetInterruptedTranscriptions(
+  db: JournalDb,
+): Promise<number> {
+  const tx = db.transaction("entries", "readwrite");
+  let reset = 0;
+  for await (const cursor of tx.store) {
+    if (cursor.value.transcriptionStatus !== "running") continue;
+    await cursor.update({ ...cursor.value, transcriptionStatus: "pending" });
+    reset++;
+  }
+  await tx.done;
+  return reset;
 }
