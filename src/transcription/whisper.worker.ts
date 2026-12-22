@@ -13,6 +13,7 @@ import type { WorkerRequest, WorkerResponse } from "./messages.ts";
 import {
   MODEL_PATH_TEMPLATE,
   MODELS_PATH,
+  modelUrls,
   staleModelUrls,
   WHISPER_MODEL,
 } from "./model.ts";
@@ -65,10 +66,16 @@ async function createPipeline(): Promise<AutomaticSpeechRecognitionPipeline> {
 
 /** Frees the space of model files from earlier revisions. */
 async function removeStaleModels() {
+  await removeCachedModels(staleModelUrls);
+}
+
+async function removeCachedModels(
+  select: (urls: string[], origin: string) => string[],
+) {
   const cache = await caches.open(env.cacheKey);
   const urls = (await cache.keys()).map((request) => request.url);
-  const stale = staleModelUrls(urls, self.location.origin);
-  await Promise.all(stale.map((url) => cache.delete(url)));
+  const selected = select(urls, self.location.origin);
+  await Promise.all(selected.map((url) => cache.delete(url)));
 }
 
 async function load() {
@@ -78,6 +85,10 @@ async function load() {
   } catch (error) {
     transcriber = undefined;
     console.error("Could not load the Whisper model", error);
+    // transformers.js caches every 200 response. If a server answered with
+    // something else than the file (e.g. an HTML page), that answer would be
+    // used forever: start the next attempt from scratch.
+    await removeCachedModels(modelUrls);
     send({ type: "load-error", message: String(error) });
     return;
   }

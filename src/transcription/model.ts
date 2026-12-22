@@ -34,6 +34,14 @@ export function modelFileUrl(origin: string, file: string): string {
   return `${origin}${MODELS_PATH}${WHISPER_MODEL.id}/${WHISPER_MODEL.revision}/${file}`;
 }
 
+/** All cached model files, of any revision. */
+export function modelUrls(
+  cachedUrls: readonly string[],
+  origin: string,
+): string[] {
+  return cachedUrls.filter((url) => url.startsWith(`${origin}${MODELS_PATH}`));
+}
+
 /**
  * Cached model files of other revisions: after a model update they are no
  * longer used and would otherwise keep hundreds of MB on the device.
