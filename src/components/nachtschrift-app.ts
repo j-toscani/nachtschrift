@@ -1,5 +1,6 @@
 import { html, LitElement } from "lit";
 import { buildExport, exportFileName } from "../export/export.ts";
+import { parseImport } from "../export/import.ts";
 import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
 import type { RecordingResult } from "../recording/recorder.ts";
 import { isRoutableClick, parseRoute, type Route } from "../routing/routes.ts";
@@ -22,11 +23,14 @@ import {
   type ModelState,
   TranscriptionService,
 } from "../transcription/transcription-service.ts";
+import { importEntries } from "../storage/journal-import.ts";
 import { appVersion } from "../version.ts";
 import "./dream-detail.ts";
 import "./dream-list.ts";
 import "./dream-recorder.ts";
 import "./journal-export.ts";
+import "./journal-import.ts";
+import type { ImportSummary } from "./journal-import.ts";
 import "./transcription-setup.ts";
 
 /** An opened entry; `null` when it does not exist (anymore). */
@@ -124,9 +128,10 @@ export class NachtschriftApp extends LitElement {
       ${
         this.entries
           ? html`<journal-export
-              .entries=${this.entries}
-              .createExport=${this.#createExport}
-            ></journal-export>`
+                .entries=${this.entries}
+                .createExport=${this.#createExport}
+              ></journal-export>
+              <journal-import .importFile=${this.#importFile}></journal-import>`
           : ""
       }
     `;
@@ -276,6 +281,27 @@ export class NachtschriftApp extends LitElement {
     const now = new Date();
     const zip = buildExport({ entries, audio, now });
     return new File([zip], exportFileName(now), { type: "application/zip" });
+  };
+
+  // Arrow function: passed to a child component as a property.
+  #importFile = async (file: File): Promise<ImportSummary> => {
+    if (!this.#db) throw new Error("Journal is not open");
+    const db = this.#db;
+    // Validates the whole file before anything is written.
+    const parsed = parseImport(new Uint8Array(await file.arrayBuffer()));
+    const result = await importEntries(db, parsed.entries);
+    this.entries = await listEntries(db);
+    for (const entry of [...result.added, ...result.updated]) {
+      if (entry.transcriptionStatus === "pending") {
+        await this.#transcription?.transcribe(entry.id);
+      }
+    }
+    return {
+      added: result.added.length,
+      updated: result.updated.length,
+      skipped: result.skipped,
+      invalid: parsed.invalid,
+    };
   };
 
   // ---- Transcription ----
