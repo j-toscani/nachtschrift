@@ -97,5 +97,6 @@ Architecture decisions are recorded in [`docs/adr`](./adr).
 
 ## Open questions
 
-1. **Import conflicts:** what happens when an imported entry already exists
-   with different content.
+1. ~~**Import conflicts:** what happens when an imported entry already exists
+   with different content.~~ Decided: the newer version wins
+   ([ADR 0006](./adr/0006-export-import-format.md)).

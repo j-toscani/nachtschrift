@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-20, revised 2026-12-22 (journal.json instead of YAML front
-  matter)
+  matter; import conflict rule)
 
 ## Context
 
@@ -39,8 +39,17 @@ JSON instead of YAML front matter: the browser parses it natively, so no YAML
 library is needed, and the import does not depend on Markdown files that a
 user may have edited.
 
-Import reads `journal.json` and merges entries by `id`
+Import reads `journal.json` and merges entries by `id` in one transaction
 (existing entries are not duplicated). Audio is restored when present.
+
+- **Conflict rule:** an entry that exists already is replaced only when the
+  imported version is newer (`updatedAt`); otherwise it is skipped. A
+  recording on the device is kept when the import brings none. Nothing is
+  ever deleted, so no confirmation is asked.
+- A file without a valid `journal.json` or with an unknown `schemaVersion` is
+  rejected as a whole and changes nothing. Single malformed entries are left
+  out and counted in the summary.
+- A recording without transcript is transcribed on the importing device.
 
 ## Consequences
 
@@ -49,6 +58,4 @@ Import reads `journal.json` and merges entries by `id`
 - Needs a small ZIP library (e.g. `fflate`); the browser's
   `CompressionStream` only produces gzip/deflate streams, not ZIP archives.
 - `schemaVersion` allows future format changes to stay importable.
-- The conflict rule for an `id` that exists with different content (keep
-  newer by `updatedAt`, or ask) is decided during implementation.
 - API keys and settings are not exported.
