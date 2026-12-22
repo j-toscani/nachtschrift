@@ -4,16 +4,17 @@
 export type Route =
   { name: "list" } | { name: "entry"; id: string } | { name: "not-found" };
 
-const ENTRY_PATH = /^\/dreams\/([^/]+)\/?$/;
+const ENTRY_PATTERN = new URLPattern({ pathname: "/dreams/:id{/}?" });
 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "") return { name: "list" };
 
-  const match = ENTRY_PATH.exec(pathname);
-  if (!match?.[1]) return { name: "not-found" };
+  const id = ENTRY_PATTERN.exec({ pathname })?.pathname.groups.id;
+  if (!id) return { name: "not-found" };
 
   try {
-    return { name: "entry", id: decodeURIComponent(match[1]) };
+    // URLPattern returns the groups still percent-encoded.
+    return { name: "entry", id: decodeURIComponent(id) };
   } catch {
     // Malformed percent-encoding: no entry can have this id.
     return { name: "not-found" };
