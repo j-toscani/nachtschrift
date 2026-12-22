@@ -9,7 +9,8 @@
   },
   "scripts": {
     "dev": "bun ./src/index.html",
-    "build": "bun build ./src/index.html --outdir=dist --minify --public-path=/",
+    "build": "bun scripts/build.ts",
+    "preview": "bun scripts/preview.ts",
     "check": "bun lint && bun fmt --check && bun test --pass-with-no-tests"
   },
   "dependencies": {
