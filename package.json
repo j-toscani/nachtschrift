@@ -11,6 +11,7 @@
     "dev": "bun ./src/index.html",
     "build": "bun scripts/build.ts",
     "preview": "bun scripts/preview.ts",
+    "models": "bun scripts/download-model.ts .models",
     "check": "bun lint && bun fmt --check && bun test --pass-with-no-tests"
   },
   "dependencies": {
