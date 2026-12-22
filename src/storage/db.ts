@@ -1,0 +1,70 @@
+import { type DBSchema, type IDBPDatabase, openDB } from "idb";
+
+export type TranscriptionStatus = "pending" | "running" | "done" | "failed";
+
+export interface AudioInfo {
+  mimeType: string;
+  durationMs: number;
+  size: number;
+}
+
+export interface DreamEntry {
+  id: string;
+  /** ISO 8601 timestamps. */
+  createdAt: string;
+  updatedAt: string;
+  title: string;
+  transcript: string;
+  transcriptionStatus: TranscriptionStatus;
+  labels: string[];
+  summary: string;
+  /** Metadata of the recording; the blob itself lives in the `audio` store. */
+  audio: AudioInfo | null;
+}
+
+export interface AudioRecord {
+  entryId: string;
+  blob: Blob;
+}
+
+export interface JournalSchema extends DBSchema {
+  entries: {
+    key: string;
+    value: DreamEntry;
+    indexes: { "by-createdAt": string };
+  };
+  // Audio blobs are kept apart from the entries, so listing entries never
+  // loads megabytes of audio.
+  audio: {
+    key: string;
+    value: AudioRecord;
+  };
+}
+
+export type JournalDb = IDBPDatabase<JournalSchema>;
+
+export const DB_NAME = "nachtschrift";
+
+/**
+ * Schema migrations, one per version. Never change a released migration:
+ * add a new one and bump the version instead. Each runs at most once per
+ * device, in order, inside the upgrade transaction.
+ */
+const migrations: ((db: JournalDb) => void)[] = [
+  // Version 1: entries and their audio.
+  (db) => {
+    const entries = db.createObjectStore("entries", { keyPath: "id" });
+    entries.createIndex("by-createdAt", "createdAt");
+    db.createObjectStore("audio", { keyPath: "entryId" });
+  },
+];
+
+export const DB_VERSION = migrations.length;
+
+export function openJournalDb(name = DB_NAME): Promise<JournalDb> {
+  return openDB<JournalSchema>(name, DB_VERSION, {
+    upgrade(db, oldVersion) {
+      for (const migrate of migrations.slice(oldVersion)) migrate(db);
+    },
+  });
+}
