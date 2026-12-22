@@ -1,5 +1,6 @@
 import { html, LitElement } from "lit";
 import { OpenAiProvider } from "../ai/openai.ts";
+import { buildExport, exportFileName } from "../export/export.ts";
 import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
 import type { RecordingResult } from "../recording/recorder.ts";
 import {
@@ -36,6 +37,7 @@ import type { AiTask } from "./dream-detail.ts";
 import "./dream-detail.ts";
 import "./dream-list.ts";
 import "./dream-recorder.ts";
+import "./journal-export.ts";
 import "./transcription-setup.ts";
 
 /** An opened entry; `null` when it does not exist (anymore). */
@@ -149,6 +151,14 @@ export class NachtschriftApp extends LitElement {
               .progress=${this.progress}
             ></dream-list>`
           : html`<p>Träume werden geladen …</p>`
+      }
+      ${
+        this.entries
+          ? html`<journal-export
+              .entries=${this.entries}
+              .createExport=${this.#createExport}
+            ></journal-export>`
+          : ""
       }
     `;
   }
@@ -329,6 +339,26 @@ export class NachtschriftApp extends LitElement {
     if (!this.#db) throw new Error("Journal is not open");
     return this.#db;
   }
+
+  // ---- Export ----
+
+  // Arrow function: passed to a child component as a property.
+  #createExport = async (includeAudio: boolean): Promise<File> => {
+    if (!this.#db) throw new Error("Journal is not open");
+    const db = this.#db;
+    // Oldest first: the export reads like a diary.
+    const entries = (await listEntries(db)).reverse();
+    const audio = new Map<string, Uint8Array>();
+    if (includeAudio) {
+      for (const entry of entries) {
+        const blob = entry.audio ? await getAudio(db, entry.id) : undefined;
+        if (blob) audio.set(entry.id, new Uint8Array(await blob.arrayBuffer()));
+      }
+    }
+    const now = new Date();
+    const zip = buildExport({ entries, audio, now });
+    return new File([zip], exportFileName(now), { type: "application/zip" });
+  };
 
   // ---- Transcription ----
 

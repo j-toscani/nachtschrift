@@ -4,3 +4,7 @@
 # Run type-aware rules and report TypeScript errors (bun check).
 typeAware = true
 typeCheck = true
+
+[test]
+# Fixes the time zone before any module creates an Intl formatter.
+preload = ["./src/test-setup.ts"]
