@@ -1,4 +1,6 @@
 [fmt]
+# Written by release-please, which formats it its own way.
+ignorePatterns = ["CHANGELOG.md"]
 
 [lint]
 # Run type-aware rules and report TypeScript errors (bun check).
