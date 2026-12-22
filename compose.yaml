@@ -1,7 +1,0 @@
-# Portainer stack for nachtschrift.
-services:
-  nachtschrift:
-    image: ghcr.io/j-toscani/nachtschrift:latest
-    restart: unless-stopped
-    ports:
-      - "8080:80"

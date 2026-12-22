@@ -42,9 +42,8 @@ Every push to `main` runs the CI workflow (`.github/workflows/ci.yml`):
    pushed to `ghcr.io/j-toscani/nachtschrift` as `:<version>`, `:latest` and
    `:sha-<sha>`, and the Portainer webhook is called.
 
-The app shows the version from `package.json`. The workflow can also be started
-manually (_Actions → CI → Run workflow_): it builds and deploys the current
-`main` without a release – useful to test the pipeline.
+The app shows the version from `package.json`. Images are only built for
+releases, so every image in GHCR carries a version tag.
 
 Release PRs are created with the workflow token, so GitHub does not run the
 checks on them; the checks already ran for each commit on `main`.
@@ -54,9 +53,11 @@ checks on them; the checks already ran for each commit on `main`.
 1. In GitHub, allow the workflow to open release PRs: _Settings → Actions →
    General → Workflow permissions → Allow GitHub Actions to create and approve
    pull requests_.
-2. In Portainer, create a stack from [`compose.yaml`](compose.yaml).
-   If the GHCR package is private, add `ghcr.io` as a registry in Portainer
-   with a GitHub token that has `read:packages`.
+2. In Portainer, create a stack with the image
+   `ghcr.io/j-toscani/nachtschrift:latest`. nginx in the image listens on
+   **port 80** (e.g. for Traefik: `loadbalancer.server.port=80`). If the GHCR
+   package is private, add `ghcr.io` as a registry in Portainer with a GitHub
+   token that has `read:packages`.
 3. In the stack editor, enable **Create a stack webhook** and copy the URL.
    Stack webhooks are a Portainer Business Edition feature. The webhook
    redeploys the stack with the latest image of the same tag (`:latest`).

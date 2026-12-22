@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,11 +45,9 @@ jobs:
 
   publish:
     name: Build image and deploy
-    needs: [check, release]
-    # Runs when the release PR was merged, or when started manually.
-    if: >-
-      !cancelled() && needs.check.result == 'success' &&
-      (needs.release.outputs.published == 'true' || github.event_name == 'workflow_dispatch')
+    needs: release
+    # Runs only when the release PR was merged and a release was created.
+    if: needs.release.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,7 +67,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=${{ needs.release.outputs.version }},enable=${{ needs.release.outputs.published == 'true' }}
+            type=raw,value=${{ needs.release.outputs.version }}
             type=raw,value=latest
             type=sha
 
@@ -86,7 +83,7 @@ jobs:
       - name: Trigger Portainer webhook
         env:
           PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
-          VERSION: ${{ needs.release.outputs.version || github.sha }}
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
           if [ -z "$PORTAINER_WEBHOOK_URL" ]; then
             echo "::notice title=Deployment skipped::PORTAINER_WEBHOOK_URL is not set. Add it as a repository secret to enable deployments."
