@@ -1,17 +1,10 @@
-import { html, LitElement } from "lit";
+import { html, LitElement, nothing } from "lit";
+import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
 import { formatDuration } from "../recording/recording.ts";
+import { entryPath } from "../routing/routes.ts";
 import type { DreamEntry } from "../storage/db.ts";
 
-const dateFormat = new Intl.DateTimeFormat("de-DE", {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-/** Recorded dreams, in the order given (newest first). */
+/** Recorded dreams as links to their detail view, in the order given. */
 export class DreamList extends LitElement {
   static override properties = {
     entries: { attribute: false },
@@ -31,23 +24,29 @@ export class DreamList extends LitElement {
         die Erinnerung frisch ist.
       </p>`;
     }
+    return html`<ol>
+      ${this.entries.map((entry) => this.#renderEntry(entry))}
+    </ol>`;
+  }
+
+  #renderEntry(entry: DreamEntry) {
+    const headline = entryHeadline(entry);
+    const date = formatEntryDate(entry);
     return html`
-      <ol>
-        ${this.entries.map(
-          (entry) => html`
-            <li>
-              <time datetime=${entry.createdAt}
-                >${dateFormat.format(new Date(entry.createdAt))}</time
-              >
-              ${
-                entry.audio
-                  ? html`· Dauer ${formatDuration(entry.audio.durationMs)}`
-                  : ""
-              }
-            </li>
-          `,
-        )}
-      </ol>
+      <li>
+        <a href=${entryPath(entry.id)}>${headline || date}</a>
+        <br />
+        <small>
+          ${headline ? html`<time datetime=${entry.createdAt}>${date}</time>` : nothing}
+          ${
+            entry.audio
+              ? html`${headline ? "· " : ""}Dauer
+                ${formatDuration(entry.audio.durationMs)}`
+              : nothing
+          }
+          ${entry.labels.length > 0 ? html`· ${entry.labels.join(", ")}` : nothing}
+        </small>
+      </li>
     `;
   }
 }
