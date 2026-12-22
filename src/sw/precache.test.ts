@@ -3,6 +3,7 @@ import {
   cacheName,
   precacheUrls,
   routeRequest,
+  runtimeCacheName,
   staleCaches,
 } from "./precache.ts";
 
@@ -20,13 +21,20 @@ describe("precacheUrls", () => {
 });
 
 describe("staleCaches", () => {
-  test("returns only app shell caches of other versions", () => {
+  test("returns only our caches of other versions", () => {
     expect(
       staleCaches(
-        [cacheName("old"), cacheName("new"), "transformers-cache"],
+        [
+          cacheName("old"),
+          cacheName("new"),
+          runtimeCacheName("/ort/1.0/"),
+          runtimeCacheName("/ort/2.0/"),
+          "transformers-cache",
+        ],
         "new",
+        "/ort/2.0/",
       ),
-    ).toEqual([cacheName("old")]);
+    ).toEqual([cacheName("old"), runtimeCacheName("/ort/1.0/")]);
   });
 });
 
@@ -49,6 +57,20 @@ describe("routeRequest", () => {
         origin,
       ),
     ).toBe("cache-first");
+  });
+
+  test("caches runtime files on use and leaves model files to transformers.js", () => {
+    const get = (path: string) =>
+      routeRequest(
+        { method: "GET", mode: "cors", url: `${origin}${path}` },
+        origin,
+      );
+    expect(get("/ort/1.31.0/ort-wasm-simd-threaded.asyncify.wasm")).toBe(
+      "runtime",
+    );
+    expect(get("/models/onnx-community/whisper-small/abc/config.json")).toBe(
+      "network",
+    );
   });
 
   test("leaves other origins and non-GET requests to the network", () => {

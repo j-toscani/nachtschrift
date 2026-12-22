@@ -14,12 +14,18 @@ import {
   getAudio,
   getEntry,
   listEntries,
+  resetInterruptedTranscriptions,
   updateEntry,
 } from "../storage/journal.ts";
+import {
+  type ModelState,
+  TranscriptionService,
+} from "../transcription/transcription-service.ts";
 import { appVersion } from "../version.ts";
 import "./dream-detail.ts";
 import "./dream-list.ts";
 import "./dream-recorder.ts";
+import "./transcription-setup.ts";
 
 /** An opened entry; `null` when it does not exist (anymore). */
 type Detail = { entry: DreamEntry; audio: Blob | undefined } | null;
@@ -30,6 +36,8 @@ export class NachtschriftApp extends LitElement {
     entries: { state: true },
     detail: { state: true },
     loadError: { state: true },
+    modelState: { state: true },
+    progress: { state: true },
   };
 
   declare route: Route;
@@ -37,8 +45,12 @@ export class NachtschriftApp extends LitElement {
   /** `undefined` while the opened entry is loading. */
   declare detail: Detail | undefined;
   declare loadError: string;
+  declare modelState: ModelState;
+  /** Progress of running transcriptions by entry id. */
+  declare progress: ReadonlyMap<string, number>;
 
   #db: JournalDb | undefined;
+  #transcription: TranscriptionService | undefined;
 
   constructor() {
     super();
@@ -46,6 +58,8 @@ export class NachtschriftApp extends LitElement {
     this.entries = undefined;
     this.detail = undefined;
     this.loadError = "";
+    this.modelState = { name: "checking" };
+    this.progress = new Map();
   }
 
   override connectedCallback(): void {
@@ -92,10 +106,17 @@ export class NachtschriftApp extends LitElement {
     return html`
       <p>Dein Traumjournal.</p>
       <dream-recorder .save=${this.#saveRecording}></dream-recorder>
+      <transcription-setup
+        .state=${this.modelState}
+        .download=${this.#downloadModel}
+      ></transcription-setup>
       <h2>Deine Träume</h2>
       ${
         this.entries
-          ? html`<dream-list .entries=${this.entries}></dream-list>`
+          ? html`<dream-list
+              .entries=${this.entries}
+              .progress=${this.progress}
+            ></dream-list>`
           : html`<p>Träume werden geladen …</p>`
       }
     `;
@@ -117,12 +138,17 @@ export class NachtschriftApp extends LitElement {
       .audio=${detail.audio}
       .saveEntry=${(edit: EntryEdit) => this.#updateEntry(id, edit)}
       .deleteEntry=${() => this.#deleteEntry(id)}
+      .progress=${this.progress.get(id)}
+      .canTranscribe=${this.modelState.name === "ready"}
+      .retranscribe=${() => this.#transcribe(id)}
     ></dream-detail>`;
   }
 
   async #load() {
     try {
       this.#db = await openJournalDb();
+      // Transcriptions that ran when the app was closed start over.
+      await resetInterruptedTranscriptions(this.#db);
       this.entries = await listEntries(this.#db);
     } catch (error) {
       console.error("Could not open the journal", error);
@@ -130,6 +156,7 @@ export class NachtschriftApp extends LitElement {
         "Das Traumjournal konnte nicht geöffnet werden. Im privaten Modus mancher Browser ist kein Speichern möglich.";
       return;
     }
+    this.#startTranscription(this.#db);
     await this.#showRoute();
   }
 
@@ -203,18 +230,49 @@ export class NachtschriftApp extends LitElement {
     if (!this.#db) throw new Error("Journal is not open");
     const entry = await createEntryFromRecording(this.#db, recording);
     this.entries = [entry, ...(this.entries ?? [])];
+    void this.#transcribe(entry.id);
   };
 
   async #updateEntry(id: string, edit: EntryEdit): Promise<void> {
     if (!this.#db) throw new Error("Journal is not open");
-    const updated = await updateEntry(this.#db, id, edit);
+    this.#showEntryChange(await updateEntry(this.#db, id, edit));
+  }
+
+  /** Puts a stored change of an entry into the list and the open detail. */
+  #showEntryChange(updated: DreamEntry) {
     this.entries = this.entries?.map((entry) =>
-      entry.id === id ? updated : entry,
+      entry.id === updated.id ? updated : entry,
     );
-    if (this.detail?.entry.id === id) {
-      this.detail = { ...this.detail, entry: updated };
-      this.#setTitle(updated);
-    }
+    if (this.detail?.entry.id !== updated.id) return;
+    this.detail = { ...this.detail, entry: updated };
+    this.#setTitle(updated);
+  }
+
+  // ---- Transcription ----
+
+  #startTranscription(db: JournalDb) {
+    this.#transcription = new TranscriptionService(db, {
+      onModelState: (state) => {
+        this.modelState = state;
+      },
+      onEntryChange: (entry) => this.#showEntryChange(entry),
+      onProgress: (id, fraction) => {
+        const progress = new Map(this.progress);
+        if (fraction === undefined) progress.delete(id);
+        else progress.set(id, fraction);
+        this.progress = progress;
+      },
+    });
+    void this.#transcription.start();
+  }
+
+  // Arrow function: passed to <transcription-setup> as a property.
+  #downloadModel = () => {
+    void this.#transcription?.download();
+  };
+
+  async #transcribe(id: string): Promise<void> {
+    await this.#transcription?.transcribe(id);
   }
 
   async #deleteEntry(id: string): Promise<void> {
