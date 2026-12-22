@@ -1,4 +1,4 @@
-import { html, LitElement, nothing, type PropertyValues } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { AudioRecorder, type RecordingResult } from "../recording/recorder.ts";
 import {
   classifyRecordingError,
@@ -43,33 +43,22 @@ export class DreamRecorder extends LitElement {
   }
 
   override render() {
+    // One button that toggles between start and stop: it keeps the keyboard
+    // focus across all states. While the microphone starts or the recording
+    // is saved it is only aria-disabled, because a disabled button would lose
+    // the focus.
+    const busy = this.state === "starting" || this.state === "saving";
     return html`
-      ${
-        this.state === "recording"
-          ? html`<button id="stop" type="button" @click=${this.#stop}>
-              Aufnahme beenden
-            </button>`
-          : html`<button
-              id="start"
-              type="button"
-              ?disabled=${this.state !== "idle"}
-              @click=${this.#start}
-            >
-              Traum aufnehmen
-            </button>`
-      }
+      <button
+        type="button"
+        aria-disabled=${String(busy)}
+        @click=${this.#onClick}
+      >
+        ${this.state === "recording" ? "Aufnahme beenden" : "Traum aufnehmen"}
+      </button>
       <p role="status">${this.#statusText()}</p>
       ${this.error ? html`<p role="alert">${this.error}</p>` : nothing}
     `;
-  }
-
-  protected override updated(changed: PropertyValues<this>): void {
-    // The clicked button is replaced by the other one: move the focus along
-    // so keyboard users can stop right away and start the next recording.
-    if (changed.has("state")) {
-      if (this.state === "recording") this.#focus("#stop");
-      if (changed.get("state") === "saving") this.#focus("#start");
-    }
   }
 
   #statusText() {
@@ -85,6 +74,14 @@ export class DreamRecorder extends LitElement {
     }
   }
 
+  #onClick() {
+    if (this.state === "idle") {
+      void this.#start();
+      return;
+    }
+    if (this.state === "recording") void this.#stop();
+  }
+
   async #start() {
     this.error = "";
     this.state = "starting";
@@ -93,8 +90,7 @@ export class DreamRecorder extends LitElement {
       await recorder.start();
     } catch (error) {
       console.error("Could not start recording", error);
-      this.error = RECORDING_ERROR_MESSAGES[classifyRecordingError(error)];
-      this.state = "idle";
+      this.#fail(RECORDING_ERROR_MESSAGES[classifyRecordingError(error)]);
       return;
     }
     this.#recorder = recorder;
@@ -108,34 +104,40 @@ export class DreamRecorder extends LitElement {
   async #stop() {
     const recorder = this.#recorder;
     if (!recorder) return;
+    this.#recorder = undefined;
     this.#stopTimer();
     this.state = "saving";
+
+    let recording: RecordingResult;
     try {
-      const recording = await recorder.stop().catch((error: unknown) => {
-        console.error("Recording failed", error);
-        throw new Error(RECORDING_ERROR_MESSAGES.failed);
-      });
-      await this.save(recording).catch((error: unknown) => {
-        console.error("Could not save recording", error);
-        throw new Error(
-          "Die Aufnahme konnte nicht gespeichert werden. Ist der Speicher des Geräts voll?",
-        );
-      });
+      recording = await recorder.stop();
     } catch (error) {
-      this.error = (error as Error).message;
-    } finally {
-      this.#recorder = undefined;
-      this.state = "idle";
+      console.error("Recording failed", error);
+      this.#fail(RECORDING_ERROR_MESSAGES.failed);
+      return;
     }
+
+    try {
+      await this.save(recording);
+    } catch (error) {
+      console.error("Could not save recording", error);
+      this.#fail(
+        "Die Aufnahme konnte nicht gespeichert werden. Ist der Speicher des Geräts voll?",
+      );
+      return;
+    }
+
+    this.state = "idle";
+  }
+
+  #fail(message: string) {
+    this.error = message;
+    this.state = "idle";
   }
 
   #stopTimer() {
     clearInterval(this.#timer);
     this.#timer = undefined;
-  }
-
-  #focus(selector: string) {
-    this.renderRoot.querySelector<HTMLElement>(selector)?.focus();
   }
 }
 
