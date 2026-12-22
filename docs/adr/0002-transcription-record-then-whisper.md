@@ -42,7 +42,23 @@ was rejected: Hugging Face redirects to signed, `no-store` CDN URLs, which makes
 proxy caching fragile.
 
 **Runtime:** one transcription pipeline per Web Worker, created once and
-reused; WebGPU when available, WASM otherwise.
+reused; multi-threaded WASM (the app is cross-origin isolated via COOP/COEP,
+which enables `SharedArrayBuffer`). WebGPU was planned but measured slower
+with the `q8` model: 51.8 s of German speech took 17.2 s with WASM and 41.2 s
+with WebGPU (desktop Chrome, Apple silicon, 2026-12-22). WebGPU would need
+other model variants (fp16/q4), i.e. another download.
+
+**Implementation notes (#6):**
+
+- Model files are served under `/models/<id>/<commit>/`; the commit is part
+  of transformers.js' `remotePathTemplate` (not passed as `revision`, which not
+  every loader forwards). transformers.js caches them in the `transformers-cache`
+  Cache Storage; files of older commits are deleted after an update.
+- ONNX Runtime files are served under `/ort/<version>/` and cached by our
+  service worker on first use, not precached (~30 MB).
+- CSP needs `script-src 'self' 'wasm-unsafe-eval'` for WebAssembly.
+- Long recordings are split by the pipeline into 30 s windows (5 s stride);
+  finished windows drive the progress display.
 
 ## Consequences
 

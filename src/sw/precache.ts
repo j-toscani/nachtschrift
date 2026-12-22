@@ -2,6 +2,7 @@
 // be unit tested.
 
 export const CACHE_PREFIX = "nachtschrift-shell-";
+export const RUNTIME_CACHE_PREFIX = "nachtschrift-runtime-";
 
 /** The service worker file itself is never precached. */
 const SERVICE_WORKER_FILE = "sw.js";
@@ -22,23 +23,37 @@ export function precacheUrls(files: readonly string[]): string[] {
     .sort();
 }
 
+/**
+ * The cache for large files fetched on first use (ONNX Runtime). Named after
+ * their versioned path, so an update starts with a fresh cache.
+ */
+export function runtimeCacheName(ortPath: string): string {
+  return `${RUNTIME_CACHE_PREFIX}${ortPath}`;
+}
+
 /** Caches from older versions of the app that can be deleted. */
 export function staleCaches(
   cacheNames: readonly string[],
   currentVersion: string,
+  currentOrtPath: string,
 ): string[] {
-  const current = cacheName(currentVersion);
+  const current = [cacheName(currentVersion), runtimeCacheName(currentOrtPath)];
   return cacheNames.filter(
-    (name) => name.startsWith(CACHE_PREFIX) && name !== current,
+    (name) =>
+      (name.startsWith(CACHE_PREFIX) ||
+        name.startsWith(RUNTIME_CACHE_PREFIX)) &&
+      !current.includes(name),
   );
 }
 
-export type Route = "app-shell" | "cache-first" | "network";
+export type Route = "app-shell" | "cache-first" | "runtime" | "network";
 
 /**
  * Decides how a request is answered:
  * - page navigations get the cached app shell, so the app opens offline and
  *   client-side routes work,
+ * - ONNX Runtime files are cached on first use ("runtime"),
+ * - model files go to the network: transformers.js caches them itself,
  * - other same-origin GET requests are served from the cache first,
  * - everything else (other origins, non-GET) goes to the network untouched.
  */
@@ -46,8 +61,10 @@ export function routeRequest(
   request: { method: string; mode: string; url: string },
   origin: string,
 ): Route {
-  if (request.method !== "GET" || new URL(request.url).origin !== origin) {
-    return "network";
-  }
-  return request.mode === "navigate" ? "app-shell" : "cache-first";
+  const url = new URL(request.url);
+  if (request.method !== "GET" || url.origin !== origin) return "network";
+  if (request.mode === "navigate") return "app-shell";
+  if (url.pathname.startsWith("/ort/")) return "runtime";
+  if (url.pathname.startsWith("/models/")) return "network";
+  return "cache-first";
 }

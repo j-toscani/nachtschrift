@@ -2,19 +2,24 @@ import { html, LitElement, nothing } from "lit";
 import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
 import { formatDuration } from "../recording/recording.ts";
 import { entryPath } from "../routing/routes.ts";
+import { transcriptionStatusText } from "../transcription/status-text.ts";
 import type { DreamEntry } from "../storage/db.ts";
 
 /** Recorded dreams as links to their detail view, in the order given. */
 export class DreamList extends LitElement {
   static override properties = {
     entries: { attribute: false },
+    progress: { attribute: false },
   };
 
   declare entries: DreamEntry[];
+  /** Progress of running transcriptions by entry id. */
+  declare progress: ReadonlyMap<string, number>;
 
   constructor() {
     super();
     this.entries = [];
+    this.progress = new Map();
   }
 
   override render() {
@@ -32,6 +37,10 @@ export class DreamList extends LitElement {
   #renderEntry(entry: DreamEntry) {
     const headline = entryHeadline(entry);
     const date = formatEntryDate(entry);
+    const status = transcriptionStatusText(
+      entry.transcriptionStatus,
+      this.progress.get(entry.id),
+    );
     return html`
       <li>
         <a href=${entryPath(entry.id)}>${headline || date}</a>
@@ -45,6 +54,7 @@ export class DreamList extends LitElement {
               : nothing
           }
           ${entry.labels.length > 0 ? html`· ${entry.labels.join(", ")}` : nothing}
+          ${status ? html`· ${status}` : nothing}
         </small>
       </li>
     `;
