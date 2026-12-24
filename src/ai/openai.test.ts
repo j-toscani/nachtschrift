@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { OPENAI_ENDPOINT, OpenAiProvider } from "./openai.ts";
+import {
+  commonalitiesPrompt,
+  OPENAI_ENDPOINT,
+  OpenAiProvider,
+} from "./openai.ts";
 import { AiError, type AiErrorKind } from "./provider.ts";
 
 const dream = {
@@ -159,6 +163,86 @@ describe("OpenAiProvider", () => {
     );
     expect((await errorOf(provider(broken.fetch).label(dream))).kind).toBe(
       "failed",
+    );
+  });
+});
+
+describe("findCommonalities", () => {
+  const dreams = [
+    {
+      id: "uuid-a",
+      createdAt: "2026-12-19T06:12:00.000Z",
+      title: "Flug",
+      transcript: "Ich flog über die Stadt.",
+    },
+    {
+      id: "uuid-b",
+      createdAt: "2026-12-20T05:00:00.000Z",
+      title: "",
+      transcript: "Wieder flog ich, Großmutter winkte.",
+    },
+    {
+      id: "uuid-c",
+      createdAt: "2026-12-21T05:00:00.000Z",
+      title: "",
+      transcript: "Großmutter backte Kuchen.",
+    },
+  ];
+
+  test("numbers the dreams and maps the refs back to entry ids", async () => {
+    const api = fakeApi(
+      200,
+      answer({
+        commonalities: [
+          {
+            kind: "theme",
+            name: " Fliegen ",
+            description: "Fliegen über Orte.",
+            dreams: ["T1", "t2", "T1"],
+          },
+          {
+            kind: "person",
+            name: "Großmutter",
+            description: "Taucht zweimal auf.",
+            dreams: ["T2", "T3"],
+          },
+          // Only one dream, or unknown refs: not a commonality.
+          { kind: "place", name: "Stadt", description: "", dreams: ["T1"] },
+          {
+            kind: "emotion",
+            name: "Angst",
+            description: "",
+            dreams: ["T9", "T1"],
+          },
+        ],
+      }),
+    );
+
+    const result = await provider(api.fetch).findCommonalities(dreams);
+
+    expect(result).toEqual([
+      {
+        kind: "theme",
+        name: "Fliegen",
+        description: "Fliegen über Orte.",
+        entryIds: ["uuid-a", "uuid-b"],
+      },
+      {
+        kind: "person",
+        name: "Großmutter",
+        description: "Taucht zweimal auf.",
+        entryIds: ["uuid-b", "uuid-c"],
+      },
+    ]);
+    const sent = api.calls[0]?.body.input[1]?.content ?? "";
+    expect(sent).not.toContain("uuid-");
+    expect(api.calls[0]?.body.text.format.strict).toBe(true);
+  });
+
+  test("the prompt lists every dream with ref, date and title", () => {
+    expect(commonalitiesPrompt(dreams.slice(0, 2))).toBe(
+      "## T1 (19.12.2026) – Flug\nIch flog über die Stadt.\n\n" +
+        "## T2 (20.12.2026)\nWieder flog ich, Großmutter winkte.",
     );
   });
 });
