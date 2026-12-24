@@ -6,6 +6,11 @@ describe("parseRoute", () => {
     expect(parseRoute("/")).toEqual({ name: "list" });
   });
 
+  test("maps /insights to the commonalities page", () => {
+    expect(parseRoute("/insights")).toEqual({ name: "insights" });
+    expect(parseRoute("/insights/")).toEqual({ name: "insights" });
+  });
+
   test("maps /settings to the settings", () => {
     expect(parseRoute("/settings")).toEqual({ name: "settings" });
     expect(parseRoute("/settings/")).toEqual({ name: "settings" });

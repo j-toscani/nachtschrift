@@ -1,5 +1,6 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { AI_ERROR_MESSAGES, AiError } from "../ai/provider.ts";
+import "./ai-consent-dialog.ts";
 import {
   entryHeadline,
   formatEntryDate,
@@ -52,9 +53,6 @@ export class DreamDetail extends LitElement {
   declare runAi: (task: AiTask) => Promise<void>;
   declare aiBusy: AiTask | undefined;
   declare aiError: string;
-
-  /** The AI task waiting for the consent dialog. */
-  #pendingAiTask: AiTask | undefined;
   declare saveStatus: string;
   declare error: string;
 
@@ -200,24 +198,7 @@ export class DreamDetail extends LitElement {
           <button value="retranscribe">Neu transkribieren</button>
         </form>
       </dialog>
-      <dialog
-        id="ai-consent-dialog"
-        aria-labelledby="ai-consent-heading"
-        @close=${this.#onConsentDialogClose}
-      >
-        <form method="dialog">
-          <h3 id="ai-consent-heading">Daten an OpenAI senden?</h3>
-          <p>
-            Für Labels und Zusammenfassungen werden Titel und Transkript des
-            jeweiligen Traums an OpenAI (USA) gesendet. Die Aufnahme selbst
-            bleibt auf dem Gerät. OpenAI verwendet Daten aus der API nach
-            eigenen Angaben nicht zum Training.
-          </p>
-          <p>Du kannst die Zustimmung in den Einstellungen widerrufen.</p>
-          <button value="cancel" autofocus>Abbrechen</button>
-          <button value="accept">Zustimmen und senden</button>
-        </form>
-      </dialog>
+      <ai-consent-dialog></ai-consent-dialog>
     `;
   }
 
@@ -267,22 +248,14 @@ export class DreamDetail extends LitElement {
     `;
   }
 
-  #onAiClick(task: AiTask) {
+  async #onAiClick(task: AiTask) {
     if (this.aiBusy) return;
     if (this.aiConsent) {
-      void this.#runAi(task);
+      await this.#runAi(task);
       return;
     }
-    this.#pendingAiTask = task;
-    this.#dialog("ai-consent-dialog")?.showModal();
-  }
-
-  async #onConsentDialogClose(event: Event) {
-    const dialog = event.currentTarget as HTMLDialogElement;
-    const task = this.#pendingAiTask;
-    this.#pendingAiTask = undefined;
-    if (dialog.returnValue !== "accept" || !task) return;
-    dialog.returnValue = "";
+    const consentDialog = this.renderRoot.querySelector("ai-consent-dialog");
+    if (!(await consentDialog?.ask())) return;
     try {
       await this.acceptAiConsent();
     } catch (error) {

@@ -8,10 +8,12 @@ import {
   isRoutableClick,
   parseRoute,
   type Route,
+  INSIGHTS_PATH,
   SETTINGS_PATH,
 } from "../routing/routes.ts";
 import {
   type AiConsent,
+  type Analysis,
   type DreamEntry,
   type JournalDb,
   type OpenAiSettings,
@@ -33,8 +35,15 @@ import {
 } from "../transcription/transcription-service.ts";
 import { importEntries } from "../storage/journal-import.ts";
 import { getSetting, removeSetting, setSetting } from "../storage/settings.ts";
+import {
+  deleteAnalysis,
+  listAnalyses,
+  saveAnalysis,
+} from "../storage/analyses.ts";
+import { type DateRange, selectDreams } from "../insights/selection.ts";
 import { appVersion } from "../version.ts";
 import "./ai-settings.ts";
+import "./dream-insights.ts";
 import type { AiTask } from "./dream-detail.ts";
 import "./dream-detail.ts";
 import "./dream-list.ts";
@@ -56,6 +65,7 @@ export class NachtschriftApp extends LitElement {
     modelState: { state: true },
     progress: { state: true },
     openai: { state: true },
+    analyses: { state: true },
     aiConsent: { state: true },
   };
 
@@ -68,6 +78,7 @@ export class NachtschriftApp extends LitElement {
   /** Progress of running transcriptions by entry id. */
   declare progress: ReadonlyMap<string, number>;
   declare openai: OpenAiSettings | undefined;
+  declare analyses: Analysis[];
   declare aiConsent: AiConsent | undefined;
 
   #db: JournalDb | undefined;
@@ -82,6 +93,7 @@ export class NachtschriftApp extends LitElement {
     this.modelState = { name: "checking" };
     this.progress = new Map();
     this.openai = undefined;
+    this.analyses = [];
     this.aiConsent = undefined;
   }
 
@@ -105,6 +117,7 @@ export class NachtschriftApp extends LitElement {
         <h1>nachtschrift</h1>
         <nav>
           <a href="/">Träume</a> ·
+          <a href=${INSIGHTS_PATH}>Gemeinsamkeiten</a> ·
           <a href=${SETTINGS_PATH}>Einstellungen</a>
         </nav>
       </header>
@@ -123,6 +136,16 @@ export class NachtschriftApp extends LitElement {
         return this.#renderList();
       case "entry":
         return this.#renderDetail();
+      case "insights":
+        return html`<dream-insights
+          .entries=${this.entries ?? []}
+          .analyses=${this.analyses}
+          .aiConfigured=${this.openai !== undefined}
+          .aiConsent=${this.aiConsent !== undefined}
+          .acceptAiConsent=${this.#acceptAiConsent}
+          .analyze=${this.#analyze}
+          .deleteAnalysis=${this.#deleteAnalysis}
+        ></dream-insights>`;
       case "settings":
         return html`<ai-settings
           .openai=${this.openai}
@@ -202,6 +225,7 @@ export class NachtschriftApp extends LitElement {
       this.entries = await listEntries(this.#db);
       this.openai = await getSetting(this.#db, "openai");
       this.aiConsent = await getSetting(this.#db, "aiConsent");
+      this.analyses = await listAnalyses(this.#db);
     } catch (error) {
       console.error("Could not open the journal", error);
       this.loadError =
@@ -339,6 +363,30 @@ export class NachtschriftApp extends LitElement {
         : { summary: await provider.summarize(entry) };
     this.#showEntryChange(await updateEntry(db, id, edit));
   }
+
+  #analyze = async (range: DateRange): Promise<void> => {
+    const db = this.#requireDb();
+    // Never send anything without a key and the user's consent.
+    if (!this.openai || !this.aiConsent) throw new Error("AI is not set up");
+    const dreams = selectDreams(await listEntries(db), range);
+    const commonalities = await new OpenAiProvider(
+      this.openai,
+    ).findCommonalities(dreams);
+    await saveAnalysis(db, {
+      id: crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+      ...range,
+      entryIds: dreams.map((dream) => dream.id),
+      commonalities,
+    });
+    this.analyses = await listAnalyses(db);
+  };
+
+  #deleteAnalysis = async (id: string): Promise<void> => {
+    const db = this.#requireDb();
+    await deleteAnalysis(db, id);
+    this.analyses = await listAnalyses(db);
+  };
 
   #requireDb(): JournalDb {
     if (!this.#db) throw new Error("Journal is not open");
