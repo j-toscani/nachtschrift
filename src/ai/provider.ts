@@ -39,6 +39,8 @@ export type AiErrorKind =
   | "rate-limit"
   | "unknown-model"
   | "offline"
+  | "unavailable"
+  | "too-large"
   | "failed";
 
 export class AiError extends Error {
@@ -60,5 +62,9 @@ export const AI_ERROR_MESSAGES: Record<AiErrorKind, string> = {
   "unknown-model":
     "Das eingestellte Modell ist nicht verfügbar. Prüfe den Modellnamen in den Einstellungen.",
   offline: "Keine Internetverbindung. KI-Funktionen brauchen Internet.",
-  failed: "Die Anfrage an OpenAI ist fehlgeschlagen. Bitte versuche es erneut.",
+  unavailable:
+    "Die lokale KI ist gerade nicht verfügbar. Prüfe die Einstellungen oder nutze OpenAI.",
+  "too-large":
+    "Das ist zu viel Text für die lokale KI. Wähle einen kürzeren Zeitraum.",
+  failed: "Die KI-Anfrage ist fehlgeschlagen. Bitte versuche es erneut.",
 };

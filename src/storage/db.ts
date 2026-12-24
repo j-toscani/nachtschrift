@@ -43,9 +43,15 @@ export interface AiConsent {
  * Device settings, one record per key. Kept apart from the journal: they
  * (API keys!) are never exported.
  */
+/** Which AI provider the user picked. */
+export interface AiProviderChoice {
+  name: "openai" | "chrome";
+}
+
 export interface SettingsValues {
   openai: OpenAiSettings;
   aiConsent: AiConsent;
+  aiProvider: AiProviderChoice;
 }
 
 /** A saved result of finding commonalities across dreams. */

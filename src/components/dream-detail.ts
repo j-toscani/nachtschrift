@@ -27,6 +27,7 @@ export class DreamDetail extends LitElement {
     retranscribe: { attribute: false },
     aiConfigured: { attribute: false },
     aiConsent: { attribute: false },
+    aiName: { attribute: false },
     acceptAiConsent: { attribute: false },
     runAi: { attribute: false },
     aiBusy: { state: true },
@@ -48,6 +49,8 @@ export class DreamDetail extends LitElement {
   declare aiConfigured: boolean;
   /** Whether the user agreed to send dreams to the AI provider. */
   declare aiConsent: boolean;
+  /** The active provider as a sentence subject, e.g. "OpenAI". */
+  declare aiName: string;
   declare acceptAiConsent: () => Promise<void>;
   /** Runs an AI task and stores its result with the entry. */
   declare runAi: (task: AiTask) => Promise<void>;
@@ -68,6 +71,7 @@ export class DreamDetail extends LitElement {
     this.retranscribe = () => Promise.resolve();
     this.aiConfigured = false;
     this.aiConsent = false;
+    this.aiName = "OpenAI";
     this.acceptAiConsent = () => Promise.resolve();
     this.runAi = () => Promise.resolve();
     this.aiBusy = undefined;
@@ -207,13 +211,12 @@ export class DreamDetail extends LitElement {
     let content;
     if (!this.aiConfigured) {
       content = html`<p>
-        OpenAI kann Labels und eine Zusammenfassung vorschlagen. Dafür brauchst
-        du einen eigenen API-Schlüssel:
-        <a href="/settings">Einstellungen</a>.
+        Eine KI kann Labels und eine Zusammenfassung vorschlagen. Richte dafür
+        einen KI-Anbieter ein: <a href="/settings">Einstellungen</a>.
       </p>`;
     } else if (this.entry.transcript.trim() === "") {
       content = html`<p>
-        Sobald es ein Transkript gibt, kann OpenAI Labels und eine
+        Sobald es ein Transkript gibt, kann ${this.aiName} Labels und eine
         Zusammenfassung vorschlagen.
       </p>`;
     } else {
@@ -236,7 +239,7 @@ export class DreamDetail extends LitElement {
         >
           Zusammenfassen
         </button>
-        <p role="status">${aiBusyText(this.aiBusy)}</p>
+        <p role="status">${aiBusyText(this.aiBusy, this.aiName)}</p>
         ${this.aiError ? html`<p role="alert">${this.aiError}</p>` : nothing}
       `;
     }
@@ -380,9 +383,9 @@ export class DreamDetail extends LitElement {
 
 export type AiTask = "label" | "summarize";
 
-function aiBusyText(task: AiTask | undefined): string {
-  if (task === "label") return "OpenAI schlägt Labels vor …";
-  if (task === "summarize") return "OpenAI fasst zusammen …";
+function aiBusyText(task: AiTask | undefined, name: string): string {
+  if (task === "label") return `${name} schlägt Labels vor …`;
+  if (task === "summarize") return `${name} fasst zusammen …`;
   return "";
 }
 

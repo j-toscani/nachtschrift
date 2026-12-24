@@ -28,6 +28,12 @@ supported. The target device is an Android phone.
     it. The first model download requires a user gesture.
 - Prompts request JSON output so results can be stored without parsing free
   text.
+- **Chrome built-in AI (#11):** prompts, JSON schemas and result handling
+  live in `src/ai/tasks.ts` and are shared by both providers, so results have
+  the same shape. The choice is a device setting. If the built-in model is
+  not ready (e.g. the same journal opened on Android), OpenAI is used when a
+  key is set. The local provider needs no consent dialog because nothing
+  leaves the device.
 - **Only OpenAI for the first scope.** Browser requests (CORS) to
   `api.openai.com` were verified on 2026-12-20. Expected cost at journal volume
   is a few cents per month.
