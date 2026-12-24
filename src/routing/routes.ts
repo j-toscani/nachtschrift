@@ -2,12 +2,20 @@
 // URLs also work when opened directly or reloaded.
 
 export type Route =
-  { name: "list" } | { name: "entry"; id: string } | { name: "not-found" };
+  | { name: "list" }
+  | { name: "entry"; id: string }
+  | { name: "settings" }
+  | { name: "not-found" };
+
+export const SETTINGS_PATH = "/settings";
 
 const ENTRY_PATTERN = new URLPattern({ pathname: "/dreams/:id{/}?" });
 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "") return { name: "list" };
+  if (pathname === SETTINGS_PATH || pathname === `${SETTINGS_PATH}/`) {
+    return { name: "settings" };
+  }
 
   const id = ENTRY_PATTERN.exec({ pathname })?.pathname.groups.id;
   if (!id) return { name: "not-found" };

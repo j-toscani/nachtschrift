@@ -37,3 +37,13 @@ export const dateTimeFormat = new Intl.DateTimeFormat("de-DE", {
 export function formatEntryDate(entry: Pick<DreamEntry, "createdAt">): string {
   return dateTimeFormat.format(new Date(entry.createdAt));
 }
+
+/** Labels as typed into one text field, separated by commas. */
+export function parseLabels(text: string): string[] {
+  const labels = text.split(",").map((label) => label.trim());
+  return [...new Set(labels)].filter(Boolean);
+}
+
+export function formatLabels(labels: readonly string[]): string {
+  return labels.join(", ");
+}

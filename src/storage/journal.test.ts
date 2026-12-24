@@ -132,6 +132,19 @@ describe("updateEntry", () => {
     expect(await getEntry(db, "e1")).toEqual(updated);
   });
 
+  test("saves labels and summary", async () => {
+    await createEntryFromRecording(db, recording(), { id: "e1" });
+
+    const updated = await updateEntry(db, "e1", {
+      labels: ["Fliegen"],
+      summary: "Ich flog.",
+    });
+
+    expect(updated.labels).toEqual(["Fliegen"]);
+    expect(updated.summary).toBe("Ich flog.");
+    expect(await getEntry(db, "e1")).toEqual(updated);
+  });
+
   test("leaves fields that are not part of the edit unchanged", async () => {
     await createEntryFromRecording(db, recording(), { id: "e1" });
     await updateEntry(db, "e1", { transcript: "first" });

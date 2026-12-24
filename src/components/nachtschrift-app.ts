@@ -1,12 +1,20 @@
 import { html, LitElement } from "lit";
+import { OpenAiProvider } from "../ai/openai.ts";
 import { buildExport, exportFileName } from "../export/export.ts";
 import { parseImport } from "../export/import.ts";
 import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
 import type { RecordingResult } from "../recording/recorder.ts";
-import { isRoutableClick, parseRoute, type Route } from "../routing/routes.ts";
 import {
+  isRoutableClick,
+  parseRoute,
+  type Route,
+  SETTINGS_PATH,
+} from "../routing/routes.ts";
+import {
+  type AiConsent,
   type DreamEntry,
   type JournalDb,
+  type OpenAiSettings,
   openJournalDb,
 } from "../storage/db.ts";
 import {
@@ -24,7 +32,10 @@ import {
   TranscriptionService,
 } from "../transcription/transcription-service.ts";
 import { importEntries } from "../storage/journal-import.ts";
+import { getSetting, removeSetting, setSetting } from "../storage/settings.ts";
 import { appVersion } from "../version.ts";
+import "./ai-settings.ts";
+import type { AiTask } from "./dream-detail.ts";
 import "./dream-detail.ts";
 import "./dream-list.ts";
 import "./dream-recorder.ts";
@@ -44,6 +55,8 @@ export class NachtschriftApp extends LitElement {
     loadError: { state: true },
     modelState: { state: true },
     progress: { state: true },
+    openai: { state: true },
+    aiConsent: { state: true },
   };
 
   declare route: Route;
@@ -54,6 +67,8 @@ export class NachtschriftApp extends LitElement {
   declare modelState: ModelState;
   /** Progress of running transcriptions by entry id. */
   declare progress: ReadonlyMap<string, number>;
+  declare openai: OpenAiSettings | undefined;
+  declare aiConsent: AiConsent | undefined;
 
   #db: JournalDb | undefined;
   #transcription: TranscriptionService | undefined;
@@ -66,6 +81,8 @@ export class NachtschriftApp extends LitElement {
     this.loadError = "";
     this.modelState = { name: "checking" };
     this.progress = new Map();
+    this.openai = undefined;
+    this.aiConsent = undefined;
   }
 
   override connectedCallback(): void {
@@ -84,7 +101,13 @@ export class NachtschriftApp extends LitElement {
 
   override render() {
     return html`
-      <header><h1>nachtschrift</h1></header>
+      <header>
+        <h1>nachtschrift</h1>
+        <nav>
+          <a href="/">Träume</a> ·
+          <a href=${SETTINGS_PATH}>Einstellungen</a>
+        </nav>
+      </header>
       <main>${this.#renderPage()}</main>
       <footer>
         <small>Version ${appVersion}</small>
@@ -100,6 +123,14 @@ export class NachtschriftApp extends LitElement {
         return this.#renderList();
       case "entry":
         return this.#renderDetail();
+      case "settings":
+        return html`<ai-settings
+          .openai=${this.openai}
+          .consent=${this.aiConsent}
+          .saveOpenAi=${this.#saveOpenAi}
+          .removeOpenAi=${this.#removeOpenAi}
+          .revokeConsent=${this.#revokeConsent}
+        ></ai-settings>`;
       case "not-found":
         return html`
           <h2>Seite nicht gefunden</h2>
@@ -156,6 +187,10 @@ export class NachtschriftApp extends LitElement {
       .progress=${this.progress.get(id)}
       .canTranscribe=${this.modelState.name === "ready"}
       .retranscribe=${() => this.#transcribe(id)}
+      .aiConfigured=${this.openai !== undefined}
+      .aiConsent=${this.aiConsent !== undefined}
+      .acceptAiConsent=${this.#acceptAiConsent}
+      .runAi=${(task: AiTask) => this.#runAi(id, task)}
     ></dream-detail>`;
   }
 
@@ -165,6 +200,8 @@ export class NachtschriftApp extends LitElement {
       // Transcriptions that ran when the app was closed start over.
       await resetInterruptedTranscriptions(this.#db);
       this.entries = await listEntries(this.#db);
+      this.openai = await getSetting(this.#db, "openai");
+      this.aiConsent = await getSetting(this.#db, "aiConsent");
     } catch (error) {
       console.error("Could not open the journal", error);
       this.loadError =
@@ -261,6 +298,51 @@ export class NachtschriftApp extends LitElement {
     if (this.detail?.entry.id !== updated.id) return;
     this.detail = { ...this.detail, entry: updated };
     this.#setTitle(updated);
+  }
+
+  // ---- AI ----
+
+  // Arrow functions: passed to child components as properties.
+  #saveOpenAi = async (settings: OpenAiSettings): Promise<void> => {
+    const db = this.#requireDb();
+    await setSetting(db, "openai", settings);
+    this.openai = settings;
+  };
+
+  #removeOpenAi = async (): Promise<void> => {
+    await removeSetting(this.#requireDb(), "openai");
+    this.openai = undefined;
+  };
+
+  #acceptAiConsent = async (): Promise<void> => {
+    const consent = { acceptedAt: new Date().toISOString() };
+    await setSetting(this.#requireDb(), "aiConsent", consent);
+    this.aiConsent = consent;
+  };
+
+  #revokeConsent = async (): Promise<void> => {
+    await removeSetting(this.#requireDb(), "aiConsent");
+    this.aiConsent = undefined;
+  };
+
+  async #runAi(id: string, task: AiTask): Promise<void> {
+    const db = this.#requireDb();
+    // Never send anything without a key and the user's consent.
+    if (!this.openai || !this.aiConsent) throw new Error("AI is not set up");
+    const entry = await getEntry(db, id);
+    if (!entry) throw new Error(`Entry ${id} not found`);
+
+    const provider = new OpenAiProvider(this.openai);
+    const edit =
+      task === "label"
+        ? { labels: await provider.label(entry) }
+        : { summary: await provider.summarize(entry) };
+    this.#showEntryChange(await updateEntry(db, id, edit));
+  }
+
+  #requireDb(): JournalDb {
+    if (!this.#db) throw new Error("Journal is not open");
+    return this.#db;
   }
 
   // ---- Export ----
