@@ -62,6 +62,7 @@ export class NachtschriftApp extends LitElement {
     entries: { state: true },
     detail: { state: true },
     loadError: { state: true },
+    dbState: { state: true },
     modelState: { state: true },
     progress: { state: true },
     openai: { state: true },
@@ -74,6 +75,8 @@ export class NachtschriftApp extends LitElement {
   /** `undefined` while the opened entry is loading. */
   declare detail: Detail | undefined;
   declare loadError: string;
+  /** Upgrades across tabs: waiting for older tabs, or replaced by a newer one. */
+  declare dbState: "ok" | "blocked" | "outdated";
   declare modelState: ModelState;
   /** Progress of running transcriptions by entry id. */
   declare progress: ReadonlyMap<string, number>;
@@ -90,6 +93,7 @@ export class NachtschriftApp extends LitElement {
     this.entries = undefined;
     this.detail = undefined;
     this.loadError = "";
+    this.dbState = "ok";
     this.modelState = { name: "checking" };
     this.progress = new Map();
     this.openai = undefined;
@@ -130,6 +134,23 @@ export class NachtschriftApp extends LitElement {
 
   #renderPage() {
     if (this.loadError) return html`<p role="alert">${this.loadError}</p>`;
+    if (this.dbState === "outdated") {
+      return html`
+        <p role="alert">
+          nachtschrift wurde in einem anderen Tab aktualisiert. Lade diese Seite
+          neu, um weiterzumachen.
+        </p>
+        <button type="button" @click=${() => location.reload()}>
+          Neu laden
+        </button>
+      `;
+    }
+    if (this.dbState === "blocked") {
+      return html`<p role="status">
+        nachtschrift wird aktualisiert. Bitte schließe die anderen Tabs oder
+        Fenster mit nachtschrift; danach geht es hier automatisch weiter.
+      </p>`;
+    }
 
     switch (this.route.name) {
       case "list":
@@ -219,7 +240,16 @@ export class NachtschriftApp extends LitElement {
 
   async #load() {
     try {
-      this.#db = await openJournalDb();
+      this.#db = await openJournalDb(undefined, {
+        onBlocked: () => {
+          this.dbState = "blocked";
+        },
+        onVersionChange: () => {
+          this.#db = undefined;
+          this.dbState = "outdated";
+        },
+      });
+      this.dbState = "ok";
       // Transcriptions that ran when the app was closed start over.
       await resetInterruptedTranscriptions(this.#db);
       this.entries = await listEntries(this.#db);

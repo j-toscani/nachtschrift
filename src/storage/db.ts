@@ -111,10 +111,34 @@ const migrations: ((db: JournalDb) => void)[] = [
 
 export const DB_VERSION = migrations.length;
 
-export function openJournalDb(name = DB_NAME): Promise<JournalDb> {
+export interface OpenOptions {
+  /**
+   * Another tab still runs an older version and holds the database open; the
+   * upgrade waits until that tab closes or gives way.
+   */
+  onBlocked?: () => void;
+  /**
+   * A newer version (in another tab) wants to upgrade. The connection is
+   * closed already; this tab must reload to keep working.
+   */
+  onVersionChange?: () => void;
+}
+
+export function openJournalDb(
+  name = DB_NAME,
+  { onBlocked, onVersionChange }: OpenOptions = {},
+): Promise<JournalDb> {
   return openDB<JournalSchema>(name, DB_VERSION, {
     upgrade(db, oldVersion) {
       for (const migrate of migrations.slice(oldVersion)) migrate(db);
+    },
+    blocked() {
+      onBlocked?.();
+    },
+    // Give way at once: a newer version must never wait for this tab.
+    blocking(_currentVersion, _blockedVersion, event) {
+      (event.target as IDBDatabase).close();
+      onVersionChange?.();
     },
   });
 }
