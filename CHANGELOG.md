@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.3](https://github.com/j-toscani/nachtschrift/compare/v0.0.2...v0.0.3) (2026-12-24)
+
+
+### Features
+
+* **ai:** label and summarize dreams with OpenAI ([#9](https://github.com/j-toscani/nachtschrift/issues/9)) ([#22](https://github.com/j-toscani/nachtschrift/issues/22)) ([cf8536c](https://github.com/j-toscani/nachtschrift/commit/cf8536ce583964ac637e85d67420958e10a742c2))
+* **insights:** find commonalities across dreams ([#10](https://github.com/j-toscani/nachtschrift/issues/10)) ([#31](https://github.com/j-toscani/nachtschrift/issues/31)) ([72bae9b](https://github.com/j-toscani/nachtschrift/commit/72bae9b1a92da1ffcfa1cd51c935f8e7dd13b918))
+
+
+### Bug Fixes
+
+* **app:** explain a blocked or outdated journal instead of loading forever ([#33](https://github.com/j-toscani/nachtschrift/issues/33)) ([46dc925](https://github.com/j-toscani/nachtschrift/commit/46dc925757540b7ee42c133d72c6110bb365faa7))
+* **storage:** give way to newer versions during upgrades ([#33](https://github.com/j-toscani/nachtschrift/issues/33)) ([f976104](https://github.com/j-toscani/nachtschrift/commit/f976104eccc896ba32de5831c4aacf428854fbdf))
+
 ## [0.0.2](https://github.com/j-toscani/nachtschrift/compare/v0.0.1...v0.0.2) (2026-12-22)
 
 
