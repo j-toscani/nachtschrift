@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  commonalitiesPrompt,
-  OPENAI_ENDPOINT,
-  OpenAiProvider,
-} from "./openai.ts";
+import { OPENAI_ENDPOINT, OpenAiProvider } from "./openai.ts";
+import { commonalitiesPrompt } from "./tasks.ts";
 import { AiError, type AiErrorKind } from "./provider.ts";
 
 const dream = {
