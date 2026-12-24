@@ -7,11 +7,30 @@ export interface DreamText {
   transcript: string;
 }
 
+/** A dream as part of an analysis across dreams. */
+export interface DatedDream extends DreamText {
+  id: string;
+  createdAt: string;
+}
+
+export type CommonalityKind = "theme" | "person" | "place" | "emotion";
+
+/** Something that recurs in several dreams. */
+export interface Commonality {
+  kind: CommonalityKind;
+  name: string;
+  description: string;
+  /** The dreams it occurs in: at least two. */
+  entryIds: string[];
+}
+
 export interface AiProvider {
   /** Short German labels: themes, people, places, emotions. */
   label(dream: DreamText): Promise<string[]>;
   /** A short German summary. */
   summarize(dream: DreamText): Promise<string>;
+  /** Recurring themes, people, places and emotions across dreams. */
+  findCommonalities(dreams: readonly DatedDream[]): Promise<Commonality[]>;
 }
 
 export type AiErrorKind =

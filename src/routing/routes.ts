@@ -5,17 +5,24 @@ export type Route =
   | { name: "list" }
   | { name: "entry"; id: string }
   | { name: "settings" }
+  | { name: "insights" }
   | { name: "not-found" };
 
 export const SETTINGS_PATH = "/settings";
+export const INSIGHTS_PATH = "/insights";
+
+/** Pages without parameters, by path. */
+const STATIC_PAGES = new Map<string, Route>([
+  [SETTINGS_PATH, { name: "settings" }],
+  [INSIGHTS_PATH, { name: "insights" }],
+]);
 
 const ENTRY_PATTERN = new URLPattern({ pathname: "/dreams/:id{/}?" });
 
 export function parseRoute(pathname: string): Route {
   if (pathname === "/" || pathname === "") return { name: "list" };
-  if (pathname === SETTINGS_PATH || pathname === `${SETTINGS_PATH}/`) {
-    return { name: "settings" };
-  }
+  const page = STATIC_PAGES.get(pathname.replace(/\/$/, ""));
+  if (page) return page;
 
   const id = ENTRY_PATTERN.exec({ pathname })?.pathname.groups.id;
   if (!id) return { name: "not-found" };

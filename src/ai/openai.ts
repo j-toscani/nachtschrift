@@ -2,10 +2,14 @@
 // the user's own key. Structured Outputs (strict JSON schema) guarantee the
 // shape of every answer.
 
+import { dateFormat } from "../journal/entry-text.ts";
 import {
   AiError,
   type AiErrorKind,
   type AiProvider,
+  type Commonality,
+  type CommonalityKind,
+  type DatedDream,
   type DreamText,
 } from "./provider.ts";
 
@@ -21,6 +25,22 @@ const LABEL_INSTRUCTIONS =
   "Vergib 3 bis 8 kurze Labels (je 1 bis 3 Wörter) für die wichtigsten Themen, " +
   "Personen, Orte und Gefühle des Traums. Nenne Personen so, wie sie im Traum " +
   "vorkommen (z. B. „Großmutter“).";
+
+const COMMONALITIES_PROMPT =
+  "Du hilfst beim Führen eines Traumtagebuchs. Du bekommst mehrere Träume, " +
+  "jeweils mit einer Kennung wie T1 und dem Datum (automatisch transkribiert, " +
+  "kann Fehler enthalten). Finde, was in mindestens zwei Träumen wiederkehrt: " +
+  "Themen, Personen, Orte und Gefühle. Gib zu jeder Gemeinsamkeit einen kurzen " +
+  "Namen, ein bis zwei Sätze, worin sie sich zeigt, und die Kennungen aller " +
+  "Träume, in denen sie vorkommt. Ordne nach Häufigkeit, höchstens 12 Einträge. " +
+  "Antworte auf Deutsch. Deute die Träume nicht und erfinde nichts dazu.";
+
+const COMMONALITY_KINDS: readonly CommonalityKind[] = [
+  "theme",
+  "person",
+  "place",
+  "emotion",
+];
 
 const SUMMARY_INSTRUCTIONS =
   "Fasse den Traum in 2 bis 3 Sätzen in der Ich-Form zusammen.";
@@ -57,8 +77,8 @@ export class OpenAiProvider implements AiProvider {
 
   async label(dream: DreamText): Promise<string[]> {
     const result = await this.#request<{ labels: string[] }>(
-      LABEL_INSTRUCTIONS,
-      dream,
+      `${SYSTEM_PROMPT}\n\n${LABEL_INSTRUCTIONS}`,
+      dreamPrompt(dream),
       "dream_labels",
       {
         labels: { type: "array", items: { type: "string" } },
@@ -71,19 +91,49 @@ export class OpenAiProvider implements AiProvider {
 
   async summarize(dream: DreamText): Promise<string> {
     const result = await this.#request<{ summary: string }>(
-      SUMMARY_INSTRUCTIONS,
-      dream,
+      `${SYSTEM_PROMPT}\n\n${SUMMARY_INSTRUCTIONS}`,
+      dreamPrompt(dream),
       "dream_summary",
       { summary: { type: "string" } },
     );
     return result.summary.trim();
   }
 
+  async findCommonalities(
+    dreams: readonly DatedDream[],
+  ): Promise<Commonality[]> {
+    const result = await this.#request<{ commonalities: RawCommonality[] }>(
+      COMMONALITIES_PROMPT,
+      commonalitiesPrompt(dreams),
+      "dream_commonalities",
+      {
+        commonalities: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              kind: { type: "string", enum: COMMONALITY_KINDS },
+              name: { type: "string" },
+              description: { type: "string" },
+              dreams: { type: "array", items: { type: "string" } },
+            },
+            required: ["kind", "name", "description", "dreams"],
+            additionalProperties: false,
+          },
+        },
+      },
+      // Comparing many dreams is real synthesis work.
+      "medium",
+    );
+    return resolveCommonalities(result.commonalities, dreams);
+  }
+
   async #request<T>(
-    instructions: string,
-    dream: DreamText,
+    system: string,
+    user: string,
     schemaName: string,
     properties: Record<string, unknown>,
+    effort: "low" | "medium" = "low",
   ): Promise<T> {
     if (!this.#isOnline()) throw new AiError("offline", "Browser is offline");
 
@@ -97,13 +147,13 @@ export class OpenAiProvider implements AiProvider {
         },
         body: JSON.stringify({
           model: this.#model,
-          // Labels and summaries need no deep thinking; keeps it fast and cheap.
-          reasoning: { effort: "low" },
+          // Low effort keeps simple tasks fast and cheap.
+          reasoning: { effort },
           // Dreams are private: don't keep them at OpenAI for later retrieval.
           store: false,
           input: [
-            { role: "system", content: `${SYSTEM_PROMPT}\n\n${instructions}` },
-            { role: "user", content: dreamPrompt(dream) },
+            { role: "system", content: system },
+            { role: "user", content: user },
           ],
           text: {
             format: {
@@ -137,6 +187,52 @@ export class OpenAiProvider implements AiProvider {
 function dreamPrompt({ title, transcript }: DreamText): string {
   const heading = title.trim() ? `Titel: ${title.trim()}\n\n` : "";
   return `${heading}Traum:\n${transcript.trim()}`;
+}
+
+/** Dreams are numbered T1, T2, …: short ids the model copies reliably. */
+export function dreamRef(index: number): string {
+  return `T${index + 1}`;
+}
+
+export function commonalitiesPrompt(dreams: readonly DatedDream[]): string {
+  return dreams
+    .map((dream, index) => {
+      const date = dateFormat.format(new Date(dream.createdAt));
+      const title = dream.title.trim() ? ` – ${dream.title.trim()}` : "";
+      return `## ${dreamRef(index)} (${date})${title}\n${dream.transcript.trim()}`;
+    })
+    .join("\n\n");
+}
+
+interface RawCommonality {
+  kind: CommonalityKind;
+  name: string;
+  description: string;
+  dreams: string[];
+}
+
+/**
+ * Maps the model's dream refs back to entry ids. Unknown refs are dropped,
+ * and so is anything that does not recur in at least two dreams.
+ */
+export function resolveCommonalities(
+  raw: readonly RawCommonality[],
+  dreams: readonly DatedDream[],
+): Commonality[] {
+  const ids = new Map(
+    dreams.map((dream, index) => [dreamRef(index), dream.id]),
+  );
+  return raw.flatMap(({ kind, name, description, dreams: refs }) => {
+    const entryIds = [
+      ...new Set(
+        refs.flatMap((ref) => ids.get(ref.trim().toUpperCase()) ?? []),
+      ),
+    ];
+    if (entryIds.length < 2 || !name.trim()) return [];
+    return [
+      { kind, name: name.trim(), description: description.trim(), entryIds },
+    ];
+  });
 }
 
 interface ErrorBody {

@@ -1,4 +1,5 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
+import type { Commonality } from "../ai/provider.ts";
 
 export type TranscriptionStatus = "pending" | "running" | "done" | "failed";
 
@@ -47,6 +48,17 @@ export interface SettingsValues {
   aiConsent: AiConsent;
 }
 
+/** A saved result of finding commonalities across dreams. */
+export interface Analysis {
+  id: string;
+  createdAt: string;
+  /** The selected range (`YYYY-MM-DD`, "" = open) and the dreams sent. */
+  from: string;
+  to: string;
+  entryIds: string[];
+  commonalities: Commonality[];
+}
+
 export interface JournalSchema extends DBSchema {
   entries: {
     key: string;
@@ -62,6 +74,11 @@ export interface JournalSchema extends DBSchema {
   settings: {
     key: keyof SettingsValues;
     value: SettingsValues[keyof SettingsValues];
+  };
+  analyses: {
+    key: string;
+    value: Analysis;
+    indexes: { "by-createdAt": string };
   };
 }
 
@@ -84,6 +101,11 @@ const migrations: ((db: JournalDb) => void)[] = [
   // Version 2: device settings (AI provider key and consent).
   (db) => {
     db.createObjectStore("settings");
+  },
+  // Version 3: saved analyses across dreams.
+  (db) => {
+    const analyses = db.createObjectStore("analyses", { keyPath: "id" });
+    analyses.createIndex("by-createdAt", "createdAt");
   },
 ];
 

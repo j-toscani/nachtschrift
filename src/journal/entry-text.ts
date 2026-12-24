@@ -25,6 +25,13 @@ export function entryHeadline(
   return `${(lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trimEnd()} …`;
 }
 
+/** `19.12.2026` */
+export const dateFormat = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
 export const dateTimeFormat = new Intl.DateTimeFormat("de-DE", {
   weekday: "long",
   day: "numeric",
