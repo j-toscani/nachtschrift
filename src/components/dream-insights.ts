@@ -36,6 +36,8 @@ export class DreamInsights extends LitElement {
     analyses: { attribute: false },
     aiConfigured: { attribute: false },
     aiConsent: { attribute: false },
+    aiName: { attribute: false },
+    aiLocal: { attribute: false },
     acceptAiConsent: { attribute: false },
     analyze: { attribute: false },
     deleteAnalysis: { attribute: false },
@@ -48,6 +50,10 @@ export class DreamInsights extends LitElement {
   declare analyses: readonly Analysis[];
   declare aiConfigured: boolean;
   declare aiConsent: boolean;
+  /** The active provider as a sentence subject, e.g. "OpenAI". */
+  declare aiName: string;
+  /** Runs on the device: no cost, but a small context window. */
+  declare aiLocal: boolean;
   declare acceptAiConsent: () => Promise<void>;
   /** Sends the dreams of the range and saves the result. */
   declare analyze: (range: DateRange) => Promise<void>;
@@ -62,6 +68,8 @@ export class DreamInsights extends LitElement {
     this.analyses = [];
     this.aiConfigured = false;
     this.aiConsent = false;
+    this.aiName = "OpenAI";
+    this.aiLocal = false;
     this.acceptAiConsent = () => Promise.resolve();
     this.analyze = () => Promise.resolve();
     this.deleteAnalysis = () => Promise.resolve();
@@ -78,7 +86,7 @@ export class DreamInsights extends LitElement {
     return html`
       <h2 tabindex="-1">Gemeinsamkeiten</h2>
       <p>
-        OpenAI sucht nach Themen, Personen, Orten und Gefühlen, die in mehreren
+        Eine KI sucht nach Themen, Personen, Orten und Gefühlen, die in mehreren
         Träumen wiederkehren. Die Ergebnisse werden auf diesem Gerät
         gespeichert.
       </p>
@@ -86,7 +94,7 @@ export class DreamInsights extends LitElement {
         this.aiConfigured
           ? this.#renderForm()
           : html`<p>
-              Dafür brauchst du einen eigenen OpenAI-API-Schlüssel:
+              Richte dafür einen KI-Anbieter ein:
               <a href=${SETTINGS_PATH}>Einstellungen</a>.
             </p>`
       }
@@ -99,9 +107,8 @@ export class DreamInsights extends LitElement {
       >
         <form method="dialog">
           <p id="large-question">
-            Die Auswahl ist groß. Die Analyse dauert länger und kostet mehr als
-            üblich (ca. ${numberFormat.format(this.#tokens())} Token). Trotzdem
-            senden?
+            Die Auswahl ist groß (ca. ${numberFormat.format(this.#tokens())}
+            Token). ${this.#largeConsequence()} Trotzdem senden?
           </p>
           <button value="cancel" autofocus>Abbrechen</button>
           <button value="send">Senden</button>
@@ -133,7 +140,7 @@ export class DreamInsights extends LitElement {
           ${
             large && enough
               ? html`<strong
-                  >Große Auswahl: dauert länger und kostet mehr.</strong
+                  >Große Auswahl. ${this.#largeConsequence()}</strong
                 >`
               : nothing
           }
@@ -146,7 +153,7 @@ export class DreamInsights extends LitElement {
           Gemeinsamkeiten finden
         </button>
         <span role="status">
-          ${this.busy ? "OpenAI vergleicht die Träume …" : ""}
+          ${this.busy ? `${this.aiName} vergleicht die Träume …` : ""}
         </span>
       </form>
       ${this.error ? html`<p role="alert">${this.error}</p>` : nothing}
@@ -194,6 +201,12 @@ export class DreamInsights extends LitElement {
         `,
       )}
     `;
+  }
+
+  #largeConsequence(): string {
+    return this.aiLocal
+      ? "Für die lokale KI ist das vermutlich zu viel; wähle besser einen kürzeren Zeitraum."
+      : "Die Analyse dauert länger und kostet mehr als üblich.";
   }
 
   #tokens(): number {

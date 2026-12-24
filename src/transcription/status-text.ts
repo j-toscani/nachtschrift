@@ -11,7 +11,7 @@ export function transcriptionStatusText(
     case "running":
       return progress === undefined
         ? "Wird transkribiert …"
-        : `Wird transkribiert … ${Math.floor(progress * 100)} %`;
+        : `Wird transkribiert … ${formatPercent(progress)}`;
     case "failed":
       return "Transkription fehlgeschlagen";
     case "done":
@@ -23,4 +23,9 @@ const megabytes = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 0 });
 
 export function formatMegabytes(bytes: number): string {
   return `${megabytes.format(bytes / 1_000_000)} MB`;
+}
+
+/** A share from 0 to 1 as whole percent, rounded down: `42 %`. */
+export function formatPercent(fraction: number): string {
+  return `${Math.floor(fraction * 100)} %`;
 }

@@ -1,10 +1,17 @@
 import { html, LitElement, nothing } from "lit";
 import { DEFAULT_OPENAI_MODEL } from "../ai/openai.ts";
-import type { AiConsent, OpenAiSettings } from "../storage/db.ts";
+import type { LanguageModelAvailability } from "../ai/chrome.ts";
+import type {
+  AiConsent,
+  AiProviderChoice,
+  OpenAiSettings,
+} from "../storage/db.ts";
+import { formatPercent } from "../transcription/status-text.ts";
 
 /**
- * Settings of the AI features: the user's own OpenAI API key, the model and
- * the consent to send dreams to OpenAI. Persisting is done by the app.
+ * Settings of the AI features: the provider (OpenAI or Chrome's built-in AI),
+ * the user's own OpenAI API key and model, and the consent to send dreams to
+ * OpenAI. Persisting is done by the app.
  */
 export class AiSettings extends LitElement {
   static override properties = {
@@ -13,6 +20,11 @@ export class AiSettings extends LitElement {
     saveOpenAi: { attribute: false },
     removeOpenAi: { attribute: false },
     revokeConsent: { attribute: false },
+    choice: { attribute: false },
+    chromeAi: { attribute: false },
+    chromeProgress: { attribute: false },
+    chooseProvider: { attribute: false },
+    downloadChromeAi: { attribute: false },
     status: { state: true },
     error: { state: true },
   };
@@ -22,6 +34,13 @@ export class AiSettings extends LitElement {
   declare saveOpenAi: (settings: OpenAiSettings) => Promise<void>;
   declare removeOpenAi: () => Promise<void>;
   declare revokeConsent: () => Promise<void>;
+  declare choice: AiProviderChoice | undefined;
+  declare chromeAi: LanguageModelAvailability | "unsupported";
+  /** Share of the built-in model downloaded, while downloading. */
+  declare chromeProgress: number | undefined;
+  declare chooseProvider: (choice: AiProviderChoice) => Promise<void>;
+  /** Must be called from the click itself (user activation). */
+  declare downloadChromeAi: () => Promise<void>;
   declare status: string;
   declare error: string;
 
@@ -32,6 +51,11 @@ export class AiSettings extends LitElement {
     this.saveOpenAi = () => Promise.resolve();
     this.removeOpenAi = () => Promise.resolve();
     this.revokeConsent = () => Promise.resolve();
+    this.choice = undefined;
+    this.chromeAi = "unsupported";
+    this.chromeProgress = undefined;
+    this.chooseProvider = () => Promise.resolve();
+    this.downloadChromeAi = () => Promise.resolve();
     this.status = "";
     this.error = "";
   }
@@ -43,6 +67,7 @@ export class AiSettings extends LitElement {
   override render() {
     return html`
       <h2 tabindex="-1">Einstellungen</h2>
+      ${this.#renderProviderChoice()}
       <h3>KI-Funktionen mit OpenAI</h3>
       <p>
         Labels und Zusammenfassungen erstellt OpenAI. Dafür brauchst du einen
@@ -132,6 +157,86 @@ export class AiSettings extends LitElement {
 
   async #onRevoke() {
     await this.#run("Zustimmung widerrufen.", () => this.revokeConsent());
+  }
+
+  /** Only shown where Chrome's built-in AI exists (desktop Chrome). */
+  #renderProviderChoice() {
+    if (this.chromeAi === "unsupported" || this.chromeAi === "unavailable") {
+      return nothing;
+    }
+    const chromeReady = this.chromeAi === "available";
+    const picked = this.choice?.name ?? "openai";
+    return html`
+      <fieldset>
+        <legend>KI-Anbieter</legend>
+        <p>
+          <label>
+            <input
+              type="radio"
+              name="provider"
+              value="openai"
+              .checked=${picked === "openai" || !chromeReady}
+              @change=${this.#onProviderChange}
+            />
+            OpenAI – mit eigenem API-Schlüssel, Träume werden an OpenAI gesendet
+          </label>
+        </p>
+        <p>
+          <label>
+            <input
+              type="radio"
+              name="provider"
+              value="chrome"
+              aria-describedby="chrome-ai-status"
+              .checked=${picked === "chrome" && chromeReady}
+              ?disabled=${!chromeReady}
+              @change=${this.#onProviderChange}
+            />
+            Lokal in Chrome (Gemini Nano) – kostenlos, nichts verlässt das Gerät
+          </label>
+          <br />
+          <small id="chrome-ai-status">${this.#chromeStatus()}</small>
+          ${
+            this.chromeAi === "downloadable"
+              ? html`<br /><button type="button" @click=${this.#onDownload}>
+                    Lokales Modell herunterladen
+                  </button>`
+              : nothing
+          }
+        </p>
+      </fieldset>
+    `;
+  }
+
+  #chromeStatus(): string {
+    switch (this.chromeAi) {
+      case "available":
+        return "Bereit. Ergebnisse können etwas schlichter ausfallen als mit OpenAI.";
+      case "downloadable":
+        return "Chrome lädt das Modell einmalig herunter (mehrere Gigabyte, am besten im WLAN).";
+      case "downloading":
+        return this.chromeProgress === undefined
+          ? "Das Modell wird heruntergeladen …"
+          : `Das Modell wird heruntergeladen … ${formatPercent(this.chromeProgress)}`;
+      default:
+        return "";
+    }
+  }
+
+  async #onProviderChange(event: Event) {
+    const name = (event.currentTarget as HTMLInputElement).value as
+      "openai" | "chrome";
+    await this.#run("Gespeichert.", () => this.chooseProvider({ name }));
+  }
+
+  async #onDownload() {
+    this.error = "";
+    try {
+      await this.downloadChromeAi();
+    } catch (error) {
+      console.error("Downloading the built-in model failed", error);
+      this.error = "Das lokale Modell konnte nicht heruntergeladen werden.";
+    }
   }
 
   async #run(done: string, action: () => Promise<void>) {

@@ -1,5 +1,18 @@
 import { html, LitElement } from "lit";
+import {
+  type ActiveAi,
+  activeAi,
+  aiName,
+  needsConsent,
+} from "../ai/active-provider.ts";
+import {
+  ChromeAiProvider,
+  chromeAiAvailability,
+  downloadChromeAi,
+  type LanguageModelAvailability,
+} from "../ai/chrome.ts";
 import { OpenAiProvider } from "../ai/openai.ts";
+import type { AiProvider } from "../ai/provider.ts";
 import { buildExport, exportFileName } from "../export/export.ts";
 import { parseImport } from "../export/import.ts";
 import { entryHeadline, formatEntryDate } from "../journal/entry-text.ts";
@@ -13,6 +26,7 @@ import {
 } from "../routing/routes.ts";
 import {
   type AiConsent,
+  type AiProviderChoice,
   type Analysis,
   type DreamEntry,
   type JournalDb,
@@ -68,6 +82,9 @@ export class NachtschriftApp extends LitElement {
     openai: { state: true },
     analyses: { state: true },
     aiConsent: { state: true },
+    aiChoice: { state: true },
+    chromeAi: { state: true },
+    chromeProgress: { state: true },
   };
 
   declare route: Route;
@@ -83,6 +100,9 @@ export class NachtschriftApp extends LitElement {
   declare openai: OpenAiSettings | undefined;
   declare analyses: Analysis[];
   declare aiConsent: AiConsent | undefined;
+  declare aiChoice: AiProviderChoice | undefined;
+  declare chromeAi: LanguageModelAvailability | "unsupported";
+  declare chromeProgress: number | undefined;
 
   #db: JournalDb | undefined;
   #transcription: TranscriptionService | undefined;
@@ -99,6 +119,9 @@ export class NachtschriftApp extends LitElement {
     this.openai = undefined;
     this.analyses = [];
     this.aiConsent = undefined;
+    this.aiChoice = undefined;
+    this.chromeAi = "unsupported";
+    this.chromeProgress = undefined;
   }
 
   override connectedCallback(): void {
@@ -161,8 +184,10 @@ export class NachtschriftApp extends LitElement {
         return html`<dream-insights
           .entries=${this.entries ?? []}
           .analyses=${this.analyses}
-          .aiConfigured=${this.openai !== undefined}
-          .aiConsent=${this.aiConsent !== undefined}
+          .aiConfigured=${this.#ai !== undefined}
+          .aiConsent=${this.#hasConsent}
+          .aiName=${aiName(this.#ai)}
+          .aiLocal=${this.#ai?.name === "chrome"}
           .acceptAiConsent=${this.#acceptAiConsent}
           .analyze=${this.#analyze}
           .deleteAnalysis=${this.#deleteAnalysis}
@@ -174,6 +199,11 @@ export class NachtschriftApp extends LitElement {
           .saveOpenAi=${this.#saveOpenAi}
           .removeOpenAi=${this.#removeOpenAi}
           .revokeConsent=${this.#revokeConsent}
+          .choice=${this.aiChoice}
+          .chromeAi=${this.chromeAi}
+          .chromeProgress=${this.chromeProgress}
+          .chooseProvider=${this.#chooseProvider}
+          .downloadChromeAi=${this.#downloadChromeAi}
         ></ai-settings>`;
       case "not-found":
         return html`
@@ -231,8 +261,9 @@ export class NachtschriftApp extends LitElement {
       .progress=${this.progress.get(id)}
       .canTranscribe=${this.modelState.name === "ready"}
       .retranscribe=${() => this.#transcribe(id)}
-      .aiConfigured=${this.openai !== undefined}
-      .aiConsent=${this.aiConsent !== undefined}
+      .aiConfigured=${this.#ai !== undefined}
+      .aiConsent=${this.#hasConsent}
+      .aiName=${aiName(this.#ai)}
       .acceptAiConsent=${this.#acceptAiConsent}
       .runAi=${(task: AiTask) => this.#runAi(id, task)}
     ></dream-detail>`;
@@ -255,6 +286,7 @@ export class NachtschriftApp extends LitElement {
       this.entries = await listEntries(this.#db);
       this.openai = await getSetting(this.#db, "openai");
       this.aiConsent = await getSetting(this.#db, "aiConsent");
+      this.aiChoice = await getSetting(this.#db, "aiProvider");
       this.analyses = await listAnalyses(this.#db);
     } catch (error) {
       console.error("Could not open the journal", error);
@@ -263,6 +295,7 @@ export class NachtschriftApp extends LitElement {
       return;
     }
     this.#startTranscription(this.#db);
+    void this.#checkChromeAi();
     await this.#showRoute();
   }
 
@@ -379,14 +412,53 @@ export class NachtschriftApp extends LitElement {
     this.aiConsent = undefined;
   };
 
+  get #ai(): ActiveAi | undefined {
+    return activeAi(this.aiChoice, this.openai, this.chromeAi);
+  }
+
+  /** Consent is only needed when dreams leave the device. */
+  get #hasConsent(): boolean {
+    return !needsConsent(this.#ai) || this.aiConsent !== undefined;
+  }
+
+  #provider(): AiProvider {
+    const ai = this.#ai;
+    // Never send anything without a provider and, for OpenAI, consent.
+    if (!ai || !this.#hasConsent) throw new Error("AI is not set up");
+    return ai.name === "chrome"
+      ? new ChromeAiProvider()
+      : new OpenAiProvider(ai.settings);
+  }
+
+  async #checkChromeAi() {
+    this.chromeAi = await chromeAiAvailability();
+  }
+
+  #chooseProvider = async (choice: AiProviderChoice): Promise<void> => {
+    await setSetting(this.#requireDb(), "aiProvider", choice);
+    this.aiChoice = choice;
+  };
+
+  // Called straight from the click: Chrome only downloads with user activation.
+  #downloadChromeAi = async (): Promise<void> => {
+    this.chromeAi = "downloading";
+    this.chromeProgress = 0;
+    try {
+      await downloadChromeAi((fraction) => {
+        this.chromeProgress = fraction;
+      });
+    } finally {
+      this.chromeProgress = undefined;
+      await this.#checkChromeAi();
+    }
+  };
+
   async #runAi(id: string, task: AiTask): Promise<void> {
     const db = this.#requireDb();
-    // Never send anything without a key and the user's consent.
-    if (!this.openai || !this.aiConsent) throw new Error("AI is not set up");
+    const provider = this.#provider();
     const entry = await getEntry(db, id);
     if (!entry) throw new Error(`Entry ${id} not found`);
 
-    const provider = new OpenAiProvider(this.openai);
     const edit =
       task === "label"
         ? { labels: await provider.label(entry) }
@@ -396,12 +468,9 @@ export class NachtschriftApp extends LitElement {
 
   #analyze = async (range: DateRange): Promise<void> => {
     const db = this.#requireDb();
-    // Never send anything without a key and the user's consent.
-    if (!this.openai || !this.aiConsent) throw new Error("AI is not set up");
+    const provider = this.#provider();
     const dreams = selectDreams(await listEntries(db), range);
-    const commonalities = await new OpenAiProvider(
-      this.openai,
-    ).findCommonalities(dreams);
+    const commonalities = await provider.findCommonalities(dreams);
     await saveAnalysis(db, {
       id: crypto.randomUUID(),
       createdAt: new Date().toISOString(),
